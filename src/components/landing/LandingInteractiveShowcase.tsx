@@ -97,7 +97,7 @@ export function LandingInteractiveShowcase({
                       Private Client Portal &bull; Meridian Rebrand
                     </div>
                     <div className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                      Zero login required &bull; Unlocked with passcode: <code className="bg-neutral-200/70 dark:bg-neutral-800 px-2 py-0.5 rounded text-xs">meridian-2026</code>
+                      Zero login required &bull; Unlocked with passcode: <code className="bg-neutral-200/70 dark:bg-neutral-800 px-2 py-0.5 rounded text-xs">meridian2026</code>
                     </div>
                   </div>
                 </div>

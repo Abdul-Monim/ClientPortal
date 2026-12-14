@@ -7,13 +7,17 @@ import {
   createInvoiceSchema,
   createMilestoneSchema,
   createProjectSchema,
+  deliverableCommentSchema,
   publishDeliverableVersionSchema,
   rotatePasscodeSchema,
+  updateMilestoneSchema,
   updateMilestoneStatusSchema,
+  updateProjectSchema,
   updateStudioSchema,
 } from "@/domain/schemas";
 import type { InvoiceStatus } from "@/domain/types";
 import { createOptionalStripeInvoice } from "@/infrastructure/billing/stripe";
+import { sendTransactionalEmail } from "@/infrastructure/notifications/email";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import { hashPasscode } from "@/infrastructure/security/passcode";
 import { getAuthenticatedFreelancer } from "./auth";
@@ -323,7 +327,7 @@ export async function createInvoiceAction(input: unknown): Promise<ActionResult>
       finalizeImmediately: parsed.data.issueImmediately,
     });
 
-    await repo.createInvoice({
+    const invoice = await repo.createInvoice({
       projectId: parsed.data.projectId,
       title: parsed.data.title,
       currency: parsed.data.currency,
@@ -337,15 +341,25 @@ export async function createInvoiceAction(input: unknown): Promise<ActionResult>
       stripePdfUrl: stripeResult.stripePdfUrl,
     });
 
+    if (parsed.data.issueImmediately && bundle.project.clientEmail) {
+      await sendTransactionalEmail({
+        to: bundle.project.clientEmail,
+        subject: `New Invoice ${invoice.invoiceNumber} from ${bundle.studio.studioName}`,
+        text: `Hi ${bundle.project.clientName},\n\nAn invoice (${invoice.invoiceNumber}: ${invoice.title}) has been issued in your project hub for ${bundle.project.title}.\nDue date: ${invoice.dueDate}.\n\nThank you,\n${bundle.studio.studioName}`,
+      }).catch(() => null);
+    }
+
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/invoices");
     revalidatePath(`/dashboard/projects/${parsed.data.projectId}`);
     revalidatePath("/p", "layout");
     return {
       ok: true,
-      message: stripeResult.stripeInvoiceId
-        ? "Invoice issued and synced with Stripe."
-        : "Invoice issued and available in the client portal.",
+      message: !parsed.data.issueImmediately
+        ? `Saved draft invoice ${invoice.invoiceNumber}. Click Issue when ready to notify your client.`
+        : stripeResult.stripeInvoiceId
+          ? "Invoice issued and synced with Stripe."
+          : "Invoice issued and available in the client portal.",
     };
   } catch (error) {
     return {
@@ -377,6 +391,193 @@ export async function updateInvoiceStatusAction(params: {
     return {
       ok: false,
       message: error instanceof Error ? error.message : "Could not update invoice status.",
+    };
+  }
+}
+
+export async function updateProjectAction(input: unknown): Promise<ActionResult> {
+  try {
+    await requireFreelancer();
+    const parsed = updateProjectSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Please check workspace details.",
+      };
+    }
+
+    const repo = getPortalRepository();
+    await repo.updateProject({
+      projectId: parsed.data.projectId,
+      title: parsed.data.title,
+      summary: parsed.data.summary,
+      clientName: parsed.data.clientName,
+      clientCompany: parsed.data.clientCompany,
+      clientEmail: parsed.data.clientEmail,
+      status: parsed.data.status,
+      targetLaunchDate: parsed.data.targetLaunchDate || null,
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/projects");
+    revalidatePath(`/dashboard/projects/${parsed.data.projectId}`);
+    revalidatePath("/p", "layout");
+    return { ok: true, message: "Workspace settings saved." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not update project.",
+    };
+  }
+}
+
+export async function deleteProjectAction(projectId: string): Promise<ActionResult> {
+  try {
+    await requireFreelancer();
+    const repo = getPortalRepository();
+    await repo.deleteProject(projectId);
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/projects");
+    revalidatePath("/dashboard/invoices");
+    return { ok: true, message: "Client workspace removed." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not delete project.",
+    };
+  }
+}
+
+export async function updateMilestoneAction(input: unknown): Promise<ActionResult> {
+  try {
+    await requireFreelancer();
+    const parsed = updateMilestoneSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Please check milestone details.",
+      };
+    }
+
+    const repo = getPortalRepository();
+    await repo.updateMilestone({
+      projectId: parsed.data.projectId,
+      milestoneId: parsed.data.milestoneId,
+      title: parsed.data.title,
+      description: parsed.data.description,
+      weightPct: parsed.data.weightPct,
+      dueDate: parsed.data.dueDate || null,
+    });
+
+    revalidatePath(`/dashboard/projects/${parsed.data.projectId}`);
+    revalidatePath("/p", "layout");
+    return { ok: true, message: "Milestone updated." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not update milestone.",
+    };
+  }
+}
+
+export async function deleteMilestoneAction(params: {
+  projectId: string;
+  milestoneId: string;
+}): Promise<ActionResult> {
+  try {
+    await requireFreelancer();
+    const repo = getPortalRepository();
+    await repo.deleteMilestone(params.projectId, params.milestoneId);
+
+    revalidatePath(`/dashboard/projects/${params.projectId}`);
+    revalidatePath("/p", "layout");
+    return { ok: true, message: "Milestone removed from roadmap." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not remove milestone.",
+    };
+  }
+}
+
+export async function deleteDeliverableAction(params: {
+  projectId: string;
+  deliverableId: string;
+}): Promise<ActionResult> {
+  try {
+    await requireFreelancer();
+    const repo = getPortalRepository();
+    await repo.deleteDeliverable(params.projectId, params.deliverableId);
+
+    revalidatePath(`/dashboard/projects/${params.projectId}`);
+    revalidatePath("/p", "layout");
+    return { ok: true, message: "Deliverable removed." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not remove deliverable.",
+    };
+  }
+}
+
+export async function deleteInvoiceAction(params: {
+  invoiceId: string;
+  projectId: string;
+}): Promise<ActionResult> {
+  try {
+    await requireFreelancer();
+    const repo = getPortalRepository();
+    await repo.deleteInvoice(params.invoiceId);
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/invoices");
+    revalidatePath(`/dashboard/projects/${params.projectId}`);
+    revalidatePath("/p", "layout");
+    return { ok: true, message: "Invoice deleted." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not delete invoice.",
+    };
+  }
+}
+
+export async function postStudioCommentAction(params: {
+  projectId: string;
+  deliverableId: string;
+  body: string;
+}): Promise<ActionResult> {
+  try {
+    const user = await requireFreelancer();
+    const repo = getPortalRepository();
+    const studio = await repo.getStudioForOwner(user.id);
+    const parsed = deliverableCommentSchema.safeParse({
+      authorName: studio.studioName,
+      body: params.body,
+    });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Write a reply before sending.",
+      };
+    }
+
+    await repo.addDeliverableComment({
+      projectId: params.projectId,
+      deliverableId: params.deliverableId,
+      authorRole: "freelancer",
+      authorName: parsed.data.authorName,
+      body: parsed.data.body,
+    });
+
+    revalidatePath(`/dashboard/projects/${params.projectId}`);
+    revalidatePath("/p", "layout");
+    return { ok: true, message: "Reply posted to client portal stream." };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not post reply.",
     };
   }
 }

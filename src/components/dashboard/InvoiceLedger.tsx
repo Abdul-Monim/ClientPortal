@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   Ban,
   CheckCircle2,
@@ -10,8 +10,10 @@ import {
   Loader2,
   Plus,
   Receipt,
+  Search,
   Send,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   calculateInvoiceTotals,
@@ -23,6 +25,7 @@ import type { Invoice, Project } from "@/domain/types";
 import { StatusPill } from "@/components/ui/StatusPill";
 import {
   createInvoiceAction,
+  deleteInvoiceAction,
   updateInvoiceStatusAction,
 } from "@/services/studio-actions";
 
@@ -44,6 +47,9 @@ export function InvoiceLedger({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "open" | "draft" | "void">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [issueImmediately, setIssueImmediately] = useState(true);
 
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [title, setTitle] = useState("");
@@ -100,7 +106,7 @@ export function InvoiceLedger({
         taxPercent: Number(taxPercent) || 0,
         dueDate,
         notes,
-        issueImmediately: true,
+        issueImmediately,
         lineItems: rows.map((r) => ({
           description: r.description,
           quantity: Number(r.quantity) || 1,
@@ -115,6 +121,48 @@ export function InvoiceLedger({
       }
     });
   }
+
+  function handleDeleteInvoice(invoiceId: string, invProjectId: string) {
+    startTransition(async () => {
+      const res = await deleteInvoiceAction({
+        invoiceId,
+        projectId: invProjectId,
+      });
+      setBanner({ ok: res.ok, text: res.message });
+      if (res.ok) router.refresh();
+    });
+  }
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return invoices.filter((inv) => {
+      if (statusFilter === "paid" && inv.status !== "paid") return false;
+      if (statusFilter === "open" && inv.status !== "sent" && inv.status !== "overdue") {
+        return false;
+      }
+      if (statusFilter === "draft" && inv.status !== "draft") return false;
+      if (statusFilter === "void" && inv.status !== "void") return false;
+      if (!q) return true;
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        inv.title.toLowerCase().includes(q) ||
+        inv.clientCompany.toLowerCase().includes(q) ||
+        inv.projectTitle.toLowerCase().includes(q)
+      );
+    });
+  }, [invoices, searchQuery, statusFilter]);
+
+  const filterOptions: Array<{ id: "all" | "paid" | "open" | "draft" | "void"; label: string; count: number }> = [
+    { id: "all", label: "All", count: invoices.length },
+    { id: "paid", label: "Paid", count: invoices.filter((i) => i.status === "paid").length },
+    {
+      id: "open",
+      label: "Awaiting",
+      count: invoices.filter((i) => i.status === "sent" || i.status === "overdue").length,
+    },
+    { id: "draft", label: "Draft", count: invoices.filter((i) => i.status === "draft").length },
+    { id: "void", label: "Void", count: invoices.filter((i) => i.status === "void").length },
+  ];
 
   function handleStatusChange(
     invoiceId: string,
@@ -150,16 +198,58 @@ export function InvoiceLedger({
 
       {/* Existing Invoices Table */}
       <section className="surface-card overflow-hidden rounded-3xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-6 py-5">
-          <div>
-            <p className="eyebrow">Billing Ledger</p>
-            <h2 className="mt-1 font-ui text-2xl font-bold tracking-tight">
-              Issued Invoices
-            </h2>
+        <div className="flex flex-col gap-4 border-b border-[var(--border-hairline)] px-6 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="eyebrow">Billing Ledger</p>
+              <h2 className="mt-1 font-ui text-2xl font-bold tracking-tight">
+                Issued Invoices
+              </h2>
+            </div>
+            <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs text-[var(--ink-secondary)]">
+              Stripe Sync: {stripeConnected ? "Connected" : "Native PDF + Instant Card"}
+            </span>
           </div>
-          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs text-[var(--ink-secondary)]">
-            Stripe Sync: {stripeConnected ? "Connected" : "Native PDF + Manual Settlement"}
-          </span>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filterOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.id)}
+                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                    statusFilter === opt.id
+                      ? "bg-blue-600 text-white shadow-xs"
+                      : "bg-[var(--surface-panel)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-hairline)]"
+                  }`}
+                >
+                  {opt.label} ({opt.count})
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--ink-muted)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search invoice # or client..."
+                className="field-input has-leading-icon has-trailing-icon py-1.5 text-xs rounded-full"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -175,18 +265,24 @@ export function InvoiceLedger({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]">
-              {invoices.length === 0 ? (
+              {filteredInvoices.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center text-xs text-[var(--ink-muted)]">
                     <div className="max-w-sm mx-auto space-y-2">
                       <Receipt className="mx-auto h-8 w-8 text-neutral-400" />
-                      <p className="font-semibold text-neutral-800 dark:text-neutral-200 text-sm">No Invoices Issued Yet</p>
-                      <p>Create a project and use the form below to issue your first itemized invoice or retainer deposit.</p>
+                      <p className="font-semibold text-neutral-800 dark:text-neutral-200 text-sm">
+                        {invoices.length === 0 ? "No Invoices Issued Yet" : "No Matching Invoices"}
+                      </p>
+                      <p>
+                        {invoices.length === 0
+                          ? "Create a project and use the form below to issue your first itemized invoice or retainer deposit."
+                          : "Adjust your status filter or search query above."}
+                      </p>
                     </div>
                   </td>
                 </tr>
               ) : (
-                invoices.map((inv) => (
+                filteredInvoices.map((inv) => (
                   <tr key={inv.id} className="hover:bg-[var(--surface-panel)]/50">
                     <td className="px-6 py-4">
                       <p className="font-semibold">{inv.invoiceNumber}</p>
@@ -251,12 +347,25 @@ export function InvoiceLedger({
                               type="button"
                               disabled={isPending}
                               onClick={() => handleStatusChange(inv.id, inv.projectId, "void")}
-                              className="pill-btn pill-btn-outline h-8 w-8 p-0 text-rose-600"
+                              className="pill-btn pill-btn-outline h-8 w-8 p-0 text-amber-600"
                               title="Void Invoice"
+                              aria-label="Void Invoice"
                             >
                               <Ban className="h-3.5 w-3.5" />
                             </button>
                           </>
+                        )}
+                        {inv.status !== "paid" && (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleDeleteInvoice(inv.id, inv.projectId)}
+                            className="pill-btn pill-btn-outline h-8 w-8 p-0 text-rose-600"
+                            title="Delete Invoice"
+                            aria-label="Delete Invoice"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -419,16 +528,43 @@ export function InvoiceLedger({
         </div>
 
         <div className="flex flex-col justify-between gap-4 border-t border-[var(--border-hairline)] pt-5 sm:flex-row sm:items-end">
-          <div className="w-full max-w-md">
-            <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
-              Payment Notes
-            </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="field-input"
-            />
+          <div className="w-full max-w-md space-y-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                Payment Notes
+              </label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="field-input"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setIssueImmediately(true)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  issueImmediately
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "bg-[var(--surface-panel)] text-[var(--ink-secondary)] border border-[var(--border-hairline)]"
+                }`}
+              >
+                Issue Immediately
+              </button>
+              <button
+                type="button"
+                onClick={() => setIssueImmediately(false)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  !issueImmediately
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "bg-[var(--surface-panel)] text-[var(--ink-secondary)] border border-[var(--border-hairline)]"
+                }`}
+              >
+                Save as Draft
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-col items-end gap-3">
@@ -445,15 +581,23 @@ export function InvoiceLedger({
             )}
             <button
               type="submit"
-              disabled={isPending}
-              className="pill-btn pill-btn-brand px-6 py-3 text-sm"
+              disabled={isPending || projects.length === 0}
+              className="pill-btn pill-btn-brand px-6 py-3 text-sm disabled:opacity-50"
             >
               {isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Receipt className="h-4 w-4" />
               )}
-              <span>{isPending ? "Issuing Invoice..." : "Issue Invoice to Portal"}</span>
+              <span>
+                {projects.length === 0
+                  ? "Create a Project First"
+                  : isPending
+                    ? "Saving Invoice..."
+                    : issueImmediately
+                      ? "Issue Invoice to Portal"
+                      : "Save Draft Invoice"}
+              </span>
             </button>
           </div>
         </div>

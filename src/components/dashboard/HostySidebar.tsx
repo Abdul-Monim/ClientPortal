@@ -94,7 +94,7 @@ export function HostySidebar({
           <div className={`flex items-center ${collapsed ? "flex-col gap-3 justify-center" : "justify-between"} px-1`}>
             <Link href="/dashboard" className="flex items-center gap-3 group overflow-hidden">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-neutral-900 text-white shadow-inner ring-1 ring-white/10 group-hover:scale-105 transition-transform">
-                <BrandLogo size={22} variant="dark" />
+                <BrandLogo size={22} variant="light" />
               </div>
               {!collapsed && (
                 <div className="truncate">
@@ -243,7 +243,7 @@ export function HostySidebar({
         <div className="flex items-center justify-between rounded-full bg-[#0A0E17] text-white px-5 py-2.5 shadow-xl border border-neutral-800">
           <Link href="/dashboard" className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-neutral-900 text-white">
-              <BrandLogo size={18} variant="dark" />
+              <BrandLogo size={18} variant="light" />
             </div>
             <span className="font-ui text-lg font-bold tracking-tight text-white">
               ClientPortal

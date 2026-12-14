@@ -120,4 +120,92 @@ describe("sandbox portal repository end-to-end lifecycle", () => {
     expect(settled.status).toBe("paid");
     expect(settled.paidAt).toBeTruthy();
   });
+
+  it("supports workspace, milestone, deliverable, and draft invoice edit/delete CRUD invariants", async () => {
+    const repo = new SandboxPortalRepository(":memory:");
+    const studio = await repo.getStudioForOwner();
+    const pass = hashPasscode("demo2026");
+
+    const project = await repo.createProject(studio.id, {
+      title: "Temporary Hub",
+      slug: "temp-hub",
+      summary: "Initial summary",
+      clientName: "Tariq Ali",
+      clientCompany: "Beta Studio",
+      clientEmail: "tariq@beta.io",
+      passcodeHash: pass.hash,
+      passcodeSalt: pass.salt,
+      passcodeHint: null,
+      targetLaunchDate: null,
+    });
+
+    const updatedProj = await repo.updateProject({
+      projectId: project.id,
+      title: "Temporary Hub Updated",
+      summary: "Updated summary",
+      clientName: "Tariq Ali",
+      clientCompany: "Beta Studio",
+      clientEmail: "tariq@beta.io",
+      status: "completed",
+      targetLaunchDate: "2027-02-01",
+    });
+    expect(updatedProj.title).toBe("Temporary Hub Updated");
+    expect(updatedProj.status).toBe("completed");
+
+    const ms = await repo.createMilestone({
+      projectId: project.id,
+      title: "Phase 1",
+      description: "Scope",
+      weightPct: 40,
+      dueDate: null,
+    });
+    const editedMs = await repo.updateMilestone({
+      projectId: project.id,
+      milestoneId: ms.id,
+      title: "Phase 1 Refined",
+      description: "Full scope",
+      weightPct: 100,
+      dueDate: "2027-01-15",
+    });
+    expect(editedMs.weightPct).toBe(100);
+
+    const del = await repo.createDeliverable({
+      projectId: project.id,
+      milestoneId: ms.id,
+      title: "Draft Asset",
+      summary: "Local upload",
+      kind: "image",
+      assetUrl: "/uploads/temp-hub/banner.png",
+      assetPublicId: "local:temp-hub/banner.png",
+      externalUrl: null,
+      releaseNotes: "v1 upload",
+      fileSizeBytes: 12000,
+    });
+
+    await repo.deleteMilestone(project.id, ms.id);
+    const afterMsDelete = await repo.getProjectBundleById(project.id);
+    expect(afterMsDelete?.milestones).toHaveLength(0);
+    expect(afterMsDelete?.deliverables[0]?.milestoneId).toBeNull();
+
+    await repo.deleteDeliverable(project.id, del.id);
+    const afterDelDelete = await repo.getProjectBundleById(project.id);
+    expect(afterDelDelete?.deliverables).toHaveLength(0);
+
+    const draftInv = await repo.createInvoice({
+      projectId: project.id,
+      title: "Draft Deposit",
+      currency: "USD",
+      taxBps: 0,
+      lineItems: [{ description: "Deposit", quantity: 1, unitAmountCents: 50_000 }],
+      notes: "Draft",
+      dueDate: "2027-01-20",
+      status: "draft",
+    });
+    await repo.deleteInvoice(draftInv.id);
+    const afterInvDelete = await repo.getProjectBundleById(project.id);
+    expect(afterInvDelete?.invoices).toHaveLength(0);
+
+    await repo.deleteProject(project.id);
+    expect(await repo.getProjectBundleById(project.id)).toBeNull();
+  });
 });

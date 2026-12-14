@@ -43,7 +43,7 @@ export function BrandAvatar({
       }}
       title={studioName}
     >
-      {initials ? initials : <BrandLogo size={logoSize} variant="dark" />}
+      {initials ? initials : <BrandLogo size={logoSize} variant="inherit" />}
     </div>
   );
 }

@@ -88,10 +88,49 @@ export const createMilestoneSchema = z.object({
   dueDate: z.string().trim().optional().or(z.literal("")),
 });
 
+export const assetOrExternalUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (val.startsWith("/uploads/")) return true;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Provide a valid http(s) link or uploaded file." }
+  )
+  .optional()
+  .or(z.literal(""));
+
 export const updateMilestoneStatusSchema = z.object({
   projectId: z.string().min(1),
   milestoneId: z.string().min(1),
   status: z.enum(["planned", "in_progress", "in_review", "approved"]),
+});
+
+export const updateProjectSchema = z.object({
+  projectId: z.string().min(1),
+  title: z.string().trim().min(2, "Project title is required.").max(100),
+  summary: z.string().trim().max(400).default(""),
+  clientName: z.string().trim().min(2, "Client name is required.").max(80),
+  clientCompany: z.string().trim().min(1, "Client company is required.").max(80),
+  clientEmail: z.string().trim().email("Enter a valid client email."),
+  status: z.enum(["active", "completed", "archived"]),
+  targetLaunchDate: z.string().trim().optional().or(z.literal("")),
+});
+
+export const updateMilestoneSchema = z.object({
+  projectId: z.string().min(1),
+  milestoneId: z.string().min(1),
+  title: z.string().trim().min(2, "Milestone title is required.").max(100),
+  description: z.string().trim().max(300).default(""),
+  weightPct: z.coerce.number().int().min(1).max(100),
+  dueDate: z.string().trim().optional().or(z.literal("")),
 });
 
 export const createDeliverableSchema = z
@@ -111,9 +150,9 @@ export const createDeliverableSchema = z
       "document",
       "link",
     ]),
-    assetUrl: z.string().trim().url().optional().or(z.literal("")),
+    assetUrl: assetOrExternalUrlSchema,
     assetPublicId: z.string().trim().optional().or(z.literal("")),
-    externalUrl: z.string().trim().url().optional().or(z.literal("")),
+    externalUrl: assetOrExternalUrlSchema,
     releaseNotes: z.string().trim().max(400).default("Initial version ready for review."),
     fileSizeBytes: z.coerce.number().int().nonnegative().optional(),
   })
@@ -126,9 +165,9 @@ export const publishDeliverableVersionSchema = z
   .object({
     projectId: z.string().min(1),
     deliverableId: z.string().min(1),
-    assetUrl: z.string().trim().url().optional().or(z.literal("")),
+    assetUrl: assetOrExternalUrlSchema,
     assetPublicId: z.string().trim().optional().or(z.literal("")),
-    externalUrl: z.string().trim().url().optional().or(z.literal("")),
+    externalUrl: assetOrExternalUrlSchema,
     releaseNotes: z.string().trim().min(2, "Add a brief note about what changed.").max(400),
     fileSizeBytes: z.coerce.number().int().nonnegative().optional(),
   })

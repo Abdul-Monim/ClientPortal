@@ -3,7 +3,7 @@ import React from "react";
 interface BrandLogoProps extends React.SVGProps<SVGSVGElement> {
   size?: number;
   className?: string;
-  variant?: "dark" | "light" | "adaptive";
+  variant?: "dark" | "light" | "adaptive" | "inherit";
 }
 
 export function BrandLogo({
@@ -15,8 +15,11 @@ export function BrandLogo({
   // variant="light": crisp white emblem for dark backgrounds
   // variant="dark": crisp dark emblem for light backgrounds
   // variant="adaptive": automatically dark in light theme, white in dark theme
+  // variant="inherit": uses parent CSS text color via currentColor
   const colorClass =
-    variant === "adaptive"
+    variant === "inherit"
+      ? "text-current"
+      : variant === "adaptive"
       ? "text-neutral-900 dark:text-white"
       : variant === "light"
       ? "text-white"

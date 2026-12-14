@@ -29,6 +29,8 @@ import type {
   PortalRepository,
   PublishVersionInput,
   SubmitDecisionInput,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
   UpdateStudioInput,
 } from "./types";
 
@@ -437,6 +439,31 @@ export class SupabasePortalRepository implements PortalRepository {
     return mapProject(data as Row);
   }
 
+  async updateProject(input: UpdateProjectInput): Promise<Project> {
+    const { data, error } = await this.db()
+      .from("projects")
+      .update({
+        title: input.title,
+        summary: input.summary,
+        client_name: input.clientName,
+        client_company: input.clientCompany,
+        client_email: input.clientEmail,
+        status: input.status,
+        target_launch_date: input.targetLaunchDate,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.projectId)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return mapProject(data as Row);
+  }
+
+  async deleteProject(projectId: string): Promise<void> {
+    const { error } = await this.db().from("projects").delete().eq("id", projectId);
+    if (error) throw new Error(error.message);
+  }
+
   async rotateProjectPasscode(
     projectId: string,
     passcodeHash: string,
@@ -488,6 +515,39 @@ export class SupabasePortalRepository implements PortalRepository {
       .single();
     if (error) throw new Error(error.message);
     return mapMilestone(data as Row);
+  }
+
+  async updateMilestone(input: UpdateMilestoneInput): Promise<Milestone> {
+    const { data, error } = await this.db()
+      .from("milestones")
+      .update({
+        title: input.title,
+        description: input.description,
+        weight_pct: input.weightPct,
+        due_date: input.dueDate,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.milestoneId)
+      .eq("project_id", input.projectId)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return mapMilestone(data as Row);
+  }
+
+  async deleteMilestone(projectId: string, milestoneId: string): Promise<void> {
+    const db = this.db();
+    await db
+      .from("deliverables")
+      .update({ milestone_id: null })
+      .eq("milestone_id", milestoneId)
+      .eq("project_id", projectId);
+    const { error } = await db
+      .from("milestones")
+      .delete()
+      .eq("id", milestoneId)
+      .eq("project_id", projectId);
+    if (error) throw new Error(error.message);
   }
 
   async updateMilestoneStatus(
@@ -598,6 +658,25 @@ export class SupabasePortalRepository implements PortalRepository {
     const updated = bundle?.deliverables.find((d) => d.id === input.deliverableId);
     if (!updated) throw new Error("Deliverable not found after update.");
     return updated;
+  }
+
+  async deleteDeliverable(projectId: string, deliverableId: string): Promise<void> {
+    const db = this.db();
+    const { data: current } = await db
+      .from("deliverables")
+      .select("status")
+      .eq("id", deliverableId)
+      .eq("project_id", projectId)
+      .maybeSingle();
+    if (current?.status === "approved") {
+      throw new Error("Approved deliverables are signed off and cannot be deleted.");
+    }
+    const { error } = await db
+      .from("deliverables")
+      .delete()
+      .eq("id", deliverableId)
+      .eq("project_id", projectId);
+    if (error) throw new Error(error.message);
   }
 
   async submitDeliverableDecision(input: SubmitDecisionInput): Promise<Deliverable> {
@@ -810,6 +889,16 @@ export class SupabasePortalRepository implements PortalRepository {
     if (error) throw new Error(error.message);
 
     return mapInvoice(data as Row, existing.invoice.lineItems);
+  }
+
+  async deleteInvoice(invoiceId: string): Promise<void> {
+    const existing = await this.getInvoiceWithContext(invoiceId);
+    if (!existing) throw new Error("Invoice not found.");
+    if (existing.invoice.status === "paid") {
+      throw new Error("Settled invoices cannot be deleted.");
+    }
+    const { error } = await this.db().from("invoices").delete().eq("id", invoiceId);
+    if (error) throw new Error(error.message);
   }
 
   async markInvoicePaidByStripeId(stripeInvoiceId: string): Promise<Invoice | null> {

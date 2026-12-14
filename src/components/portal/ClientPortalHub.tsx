@@ -127,6 +127,9 @@ export function ClientPortalHub({
   const [commentPostingId, setCommentPostingId] = useState<string | null>(null);
   const [generalDiscussionDraft, setGeneralDiscussionDraft] = useState("");
   const [generalDiscussionPosting, setGeneralDiscussionPosting] = useState(false);
+  const [discussionDeliverableId, setDiscussionDeliverableId] = useState(
+    bundle.deliverables[0]?.id ?? ""
+  );
 
   // Payment Settlement Modal state
   const [paymentModal, setPaymentModal] = useState<Invoice | null>(null);
@@ -324,9 +327,17 @@ export function ClientPortalHub({
     const body = generalDiscussionDraft.trim();
     if (!body) return;
 
-    // Pick first deliverable or fallback deliverable for discussion anchor
-    const anchorDeliverable = bundle.deliverables[0];
-    if (!anchorDeliverable) return;
+    // Pick selected deliverable or fallback deliverable for discussion anchor
+    const anchorDeliverable =
+      bundle.deliverables.find((d) => d.id === discussionDeliverableId) ??
+      bundle.deliverables[0];
+    if (!anchorDeliverable) {
+      setBanner({
+        ok: false,
+        text: "No deliverables have been published yet. Please contact your studio directly by email.",
+      });
+      return;
+    }
 
     setGeneralDiscussionPosting(true);
     setBanner(null);
@@ -1586,34 +1597,57 @@ export function ClientPortalHub({
 
             <div className="rounded-[2.2rem] bg-white dark:bg-[#0E131F] p-6 border border-neutral-200 dark:border-neutral-800 shadow-sm space-y-5">
               {/* Message Composer */}
-              <form onSubmit={handlePostGeneralDiscussion} className="space-y-3">
-                <label className="text-xs font-bold text-neutral-900 dark:text-white">
-                  Message {bundle.studio.studioName}
-                </label>
-                <textarea
-                  rows={3}
-                  value={generalDiscussionDraft}
-                  onChange={(e) => setGeneralDiscussionDraft(e.target.value)}
-                  placeholder="Share feedback, ask milestone questions, or request refinements..."
-                  className="w-full rounded-2xl bg-neutral-50 dark:bg-neutral-900 p-4 text-xs text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden ring-1 ring-neutral-200 dark:ring-neutral-700"
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={generalDiscussionPosting || !generalDiscussionDraft.trim()}
-                    className="pill-btn pill-btn-brand px-5 py-2 text-xs disabled:opacity-50"
-                  >
-                    {generalDiscussionPosting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <>
-                        <Send className="h-3.5 w-3.5" />
-                        <span>Send Message</span>
-                      </>
-                    )}
-                  </button>
+              {bundle.deliverables.length === 0 ? (
+                <div className="rounded-2xl bg-neutral-50 dark:bg-neutral-900 p-5 border border-neutral-200 dark:border-neutral-800 text-xs text-neutral-600 dark:text-neutral-400">
+                  Discussion threads unlock automatically once <strong>{bundle.studio.studioName}</strong> publishes the first deliverable. In the meantime, you can reach out directly at{" "}
+                  <a href={`mailto:${bundle.studio.contactEmail}`} className="font-semibold text-blue-600 dark:text-blue-400 underline">
+                    {bundle.studio.contactEmail}
+                  </a>.
                 </div>
-              </form>
+              ) : (
+                <form onSubmit={handlePostGeneralDiscussion} className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-neutral-900 dark:text-white">
+                      Message {bundle.studio.studioName}
+                    </label>
+                    <select
+                      value={discussionDeliverableId}
+                      onChange={(e) => setDiscussionDeliverableId(e.target.value)}
+                      className="rounded-full border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-3.5 py-1.5 text-xs text-neutral-800 dark:text-neutral-200 focus:outline-hidden"
+                      aria-label="Select deliverable topic"
+                    >
+                      {bundle.deliverables.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          Topic: {d.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={generalDiscussionDraft}
+                    onChange={(e) => setGeneralDiscussionDraft(e.target.value)}
+                    placeholder="Share feedback, ask milestone questions, or request refinements..."
+                    className="w-full rounded-2xl bg-neutral-50 dark:bg-neutral-900 p-4 text-xs text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden ring-1 ring-neutral-200 dark:ring-neutral-700"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={generalDiscussionPosting || !generalDiscussionDraft.trim()}
+                      className="pill-btn pill-btn-brand px-5 py-2 text-xs disabled:opacity-50"
+                    >
+                      {generalDiscussionPosting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <>
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Send Message</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Aggregated Project Comments Thread */}
               <div className="space-y-3 pt-4 border-t border-neutral-100 dark:border-neutral-800">
@@ -1623,7 +1657,12 @@ export function ClientPortalHub({
                 ) : (
                   <div className="space-y-3">
                     {bundle.deliverables
-                      .flatMap((d) => d.comments)
+                      .flatMap((d) =>
+                        d.comments.map((cmt) => ({
+                          ...cmt,
+                          deliverableTitle: d.title,
+                        }))
+                      )
                       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
                       .map((cmt) => (
                         <div
@@ -1634,8 +1673,15 @@ export function ClientPortalHub({
                               : "bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100"
                           }`}
                         >
-                          <div className="flex items-center justify-between text-[11px] text-neutral-500">
-                            <span className="font-bold">{cmt.authorName} ({cmt.authorRole})</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-neutral-900 dark:text-white">
+                                {cmt.authorName} ({cmt.authorRole === "client" ? "Client" : "Studio"})
+                              </span>
+                              <span className="rounded-full bg-neutral-200/70 dark:bg-neutral-800 px-2.5 py-0.5 text-[10px] font-medium text-neutral-700 dark:text-neutral-300">
+                                {cmt.deliverableTitle}
+                              </span>
+                            </div>
                             <span className="font-mono">{new Date(cmt.createdAt).toLocaleString()}</span>
                           </div>
                           <p className="leading-relaxed">{cmt.body}</p>
@@ -1933,7 +1979,36 @@ export function ClientPortalHub({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {previewDeliverable.deliverable &&
+                  previewDeliverable.deliverable.versions.length > 1 && (
+                    <div className="flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 p-1">
+                      {previewDeliverable.deliverable.versions.map((ver) => (
+                        <button
+                          key={ver.id}
+                          type="button"
+                          onClick={() =>
+                            setPreviewDeliverable({
+                              deliverable: previewDeliverable.deliverable,
+                              versionId: ver.id,
+                              title: previewDeliverable.title,
+                              kind: previewDeliverable.kind,
+                              url: ver.assetUrl || ver.externalUrl || "",
+                              notes: ver.releaseNotes,
+                              versionNumber: ver.versionNumber,
+                            })
+                          }
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                            ver.versionNumber === previewDeliverable.versionNumber
+                              ? "bg-white text-neutral-900 dark:bg-neutral-700 dark:text-white shadow-xs"
+                              : "text-neutral-500 hover:text-neutral-900 dark:hover:text-white"
+                          }`}
+                        >
+                          v{ver.versionNumber}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 {previewDeliverable.url && (
                   <a
                     href={previewDeliverable.url}
@@ -1964,7 +2039,13 @@ export function ClientPortalHub({
                   alt={previewDeliverable.title}
                   className="max-h-[60vh] max-w-full rounded-2xl object-contain shadow-lg ring-1 ring-white/10"
                 />
-              ) : previewDeliverable.url.startsWith("http") ? (
+              ) : previewDeliverable.kind === "video" ? (
+                <video
+                  src={previewDeliverable.url}
+                  controls
+                  className="max-h-[60vh] max-w-full rounded-2xl shadow-lg bg-black"
+                />
+              ) : previewDeliverable.kind === "pdf" || previewDeliverable.url.startsWith("http") || previewDeliverable.url.startsWith("/uploads/") ? (
                 <iframe
                   src={previewDeliverable.url}
                   title={previewDeliverable.title}
@@ -1995,7 +2076,7 @@ export function ClientPortalHub({
                 )}
               </div>
 
-              {previewDeliverable.deliverable && (
+              {previewDeliverable.deliverable && previewDeliverable.deliverable.status !== "approved" && (
                 <div className="flex items-center gap-2.5 shrink-0">
                   <button
                     type="button"

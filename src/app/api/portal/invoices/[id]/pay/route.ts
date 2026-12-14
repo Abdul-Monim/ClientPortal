@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { formatCurrencyCents } from "@/domain/money";
+import { sendTransactionalEmail } from "@/infrastructure/notifications/email";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import {
   getAuthenticatedFreelancer,
@@ -65,6 +67,15 @@ export async function POST(
     const updated = await repo.updateInvoiceStatus(invoiceId, "paid", {
       paymentMethodNote,
     });
+
+    const formattedAmount = formatCurrencyCents(updated.totalCents, updated.currency);
+    if (bundle.studio.contactEmail) {
+      await sendTransactionalEmail({
+        to: bundle.studio.contactEmail,
+        subject: `[Paid] Invoice ${updated.invoiceNumber} (${formattedAmount})`,
+        text: `${bundle.project.clientCompany} settled invoice ${updated.invoiceNumber} (${updated.title}) for ${formattedAmount} via ${paymentMethodNote}.`,
+      }).catch(() => null);
+    }
 
     return NextResponse.json({
       ok: true,

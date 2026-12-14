@@ -39,8 +39,28 @@ export interface CreateProjectInput {
   targetLaunchDate: string | null;
 }
 
+export interface UpdateProjectInput {
+  projectId: string;
+  title: string;
+  summary: string;
+  clientName: string;
+  clientCompany: string;
+  clientEmail: string;
+  status: Project["status"];
+  targetLaunchDate: string | null;
+}
+
 export interface CreateMilestoneInput {
   projectId: string;
+  title: string;
+  description: string;
+  weightPct: number;
+  dueDate: string | null;
+}
+
+export interface UpdateMilestoneInput {
+  projectId: string;
+  milestoneId: string;
   title: string;
   description: string;
   weightPct: number;
@@ -115,6 +135,8 @@ export interface PortalRepository {
     projectSlug: string
   ): Promise<ProjectBundle | null>;
   createProject(studioId: string, input: CreateProjectInput): Promise<Project>;
+  updateProject(input: UpdateProjectInput): Promise<Project>;
+  deleteProject(projectId: string): Promise<void>;
   rotateProjectPasscode(
     projectId: string,
     passcodeHash: string,
@@ -123,14 +145,17 @@ export interface PortalRepository {
   ): Promise<Project>;
 
   createMilestone(input: CreateMilestoneInput): Promise<Milestone>;
+  updateMilestone(input: UpdateMilestoneInput): Promise<Milestone>;
   updateMilestoneStatus(
     projectId: string,
     milestoneId: string,
     status: MilestoneStatus
   ): Promise<Milestone>;
+  deleteMilestone(projectId: string, milestoneId: string): Promise<void>;
 
   createDeliverable(input: CreateDeliverableInput): Promise<Deliverable>;
   publishDeliverableVersion(input: PublishVersionInput): Promise<Deliverable>;
+  deleteDeliverable(projectId: string, deliverableId: string): Promise<void>;
   submitDeliverableDecision(input: SubmitDecisionInput): Promise<Deliverable>;
   addDeliverableComment(input: AddCommentInput): Promise<DeliverableComment>;
 
@@ -144,6 +169,7 @@ export interface PortalRepository {
     status: InvoiceStatus,
     meta?: { paymentMethodNote?: string | null; paidAt?: string | null }
   ): Promise<Invoice>;
+  deleteInvoice(invoiceId: string): Promise<void>;
   markInvoicePaidByStripeId(stripeInvoiceId: string): Promise<Invoice | null>;
 
   listRecentStudioActivities(studioId: string, limit?: number): Promise<ActivityEvent[]>;

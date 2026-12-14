@@ -52,6 +52,14 @@ describe("canonical SDD Zod validation schemas", () => {
       releaseNotes: "Refined spacing.",
     });
     expect(validVersion.success).toBe(true);
+
+    const localUploadVersion = publishDeliverableVersionSchema.safeParse({
+      projectId: "p1",
+      deliverableId: "d1",
+      assetUrl: "/uploads/meridian/hero-banner.png",
+      releaseNotes: "Attached local high-res PNG.",
+    });
+    expect(localUploadVersion.success).toBe(true);
   });
 
   it("requires descriptive notes when clients request changes", () => {

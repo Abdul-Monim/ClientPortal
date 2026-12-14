@@ -43,19 +43,6 @@ export default async function InvoicesPage() {
             via Stripe or download pure-JS white-labeled branded PDFs directly in their hub.
           </p>
         </div>
-
-        {/* Filter Pills matching Hosty style */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300 ring-1 ring-sky-300 dark:ring-sky-800 px-4 py-1.5 text-xs font-medium">
-            All Invoices ({invoices.length})
-          </span>
-          <span className="rounded-full bg-white text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300 ring-1 ring-neutral-200 dark:ring-neutral-700 px-4 py-1.5 text-xs font-medium">
-            Settled ({ar.paidCount})
-          </span>
-          <span className="rounded-full bg-white text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300 ring-1 ring-neutral-200 dark:ring-neutral-700 px-4 py-1.5 text-xs font-medium">
-            Awaiting ({ar.openCount})
-          </span>
-        </div>
       </section>
 
       {/* ========================================================= */}

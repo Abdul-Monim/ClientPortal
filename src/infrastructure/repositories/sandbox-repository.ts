@@ -29,6 +29,8 @@ import type {
   PortalRepository,
   PublishVersionInput,
   SubmitDecisionInput,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
   UpdateStudioInput,
 } from "./types";
 
@@ -221,6 +223,41 @@ export class SandboxPortalRepository implements PortalRepository {
     return project;
   }
 
+  async updateProject(input: UpdateProjectInput): Promise<Project> {
+    const state = this.read();
+    const project = state.projects.find((p) => p.id === input.projectId);
+    if (!project) throw new Error("Project not found.");
+    project.title = input.title;
+    project.summary = input.summary;
+    project.clientName = input.clientName;
+    project.clientCompany = input.clientCompany;
+    project.clientEmail = input.clientEmail;
+    project.status = input.status;
+    project.targetLaunchDate = input.targetLaunchDate;
+    project.updatedAt = new Date().toISOString();
+    this.appendActivity(state, {
+      projectId: project.id,
+      type: "milestone_updated",
+      actorName: state.studio.studioName,
+      actorRole: "freelancer",
+      message: `Updated workspace settings for "${project.title}" (${project.status}).`,
+    });
+    this.commit(state);
+    return project;
+  }
+
+  async deleteProject(projectId: string): Promise<void> {
+    const state = this.read();
+    const exists = state.projects.some((p) => p.id === projectId);
+    if (!exists) throw new Error("Project not found.");
+    state.projects = state.projects.filter((p) => p.id !== projectId);
+    state.milestones = state.milestones.filter((m) => m.projectId !== projectId);
+    state.deliverables = state.deliverables.filter((d) => d.projectId !== projectId);
+    state.invoices = state.invoices.filter((i) => i.projectId !== projectId);
+    state.activities = state.activities.filter((a) => a.projectId !== projectId);
+    this.commit(state);
+  }
+
   async rotateProjectPasscode(
     projectId: string,
     passcodeHash: string,
@@ -272,6 +309,50 @@ export class SandboxPortalRepository implements PortalRepository {
     });
     this.commit(state);
     return milestone;
+  }
+
+  async updateMilestone(input: UpdateMilestoneInput): Promise<Milestone> {
+    const state = this.read();
+    const milestone = state.milestones.find(
+      (m) => m.id === input.milestoneId && m.projectId === input.projectId
+    );
+    if (!milestone) throw new Error("Milestone not found.");
+    milestone.title = input.title;
+    milestone.description = input.description;
+    milestone.weightPct = input.weightPct;
+    milestone.dueDate = input.dueDate;
+    milestone.updatedAt = new Date().toISOString();
+    this.appendActivity(state, {
+      projectId: input.projectId,
+      type: "milestone_updated",
+      actorName: state.studio.studioName,
+      actorRole: "freelancer",
+      message: `Edited milestone "${milestone.title}" (${milestone.weightPct}% weight).`,
+    });
+    this.commit(state);
+    return milestone;
+  }
+
+  async deleteMilestone(projectId: string, milestoneId: string): Promise<void> {
+    const state = this.read();
+    const milestone = state.milestones.find(
+      (m) => m.id === milestoneId && m.projectId === projectId
+    );
+    if (!milestone) throw new Error("Milestone not found.");
+    state.milestones = state.milestones.filter((m) => m.id !== milestoneId);
+    for (const del of state.deliverables) {
+      if (del.milestoneId === milestoneId) {
+        del.milestoneId = null;
+      }
+    }
+    this.appendActivity(state, {
+      projectId,
+      type: "milestone_updated",
+      actorName: state.studio.studioName,
+      actorRole: "freelancer",
+      message: `Removed milestone "${milestone.title}".`,
+    });
+    this.commit(state);
   }
 
   async updateMilestoneStatus(
@@ -382,6 +463,26 @@ export class SandboxPortalRepository implements PortalRepository {
     });
     this.commit(state);
     return deliverable;
+  }
+
+  async deleteDeliverable(projectId: string, deliverableId: string): Promise<void> {
+    const state = this.read();
+    const deliverable = state.deliverables.find(
+      (d) => d.id === deliverableId && d.projectId === projectId
+    );
+    if (!deliverable) throw new Error("Deliverable not found.");
+    if (deliverable.status === "approved") {
+      throw new Error("Approved deliverables are permanently signed off and cannot be deleted.");
+    }
+    state.deliverables = state.deliverables.filter((d) => d.id !== deliverableId);
+    this.appendActivity(state, {
+      projectId,
+      type: "deliverable_published",
+      actorName: state.studio.studioName,
+      actorRole: "freelancer",
+      message: `Removed deliverable "${deliverable.title}".`,
+    });
+    this.commit(state);
   }
 
   async submitDeliverableDecision(input: SubmitDecisionInput): Promise<Deliverable> {
@@ -569,6 +670,24 @@ export class SandboxPortalRepository implements PortalRepository {
     });
     this.commit(state);
     return invoice;
+  }
+
+  async deleteInvoice(invoiceId: string): Promise<void> {
+    const state = this.read();
+    const invoice = state.invoices.find((i) => i.id === invoiceId);
+    if (!invoice) throw new Error("Invoice not found.");
+    if (invoice.status === "paid") {
+      throw new Error("Settled invoices cannot be deleted. Keep them for accounting history.");
+    }
+    state.invoices = state.invoices.filter((i) => i.id !== invoiceId);
+    this.appendActivity(state, {
+      projectId: invoice.projectId,
+      type: "invoice_voided",
+      actorName: state.studio.studioName,
+      actorRole: "freelancer",
+      message: `Deleted draft/unpaid invoice ${invoice.invoiceNumber}.`,
+    });
+    this.commit(state);
   }
 
   async markInvoicePaidByStripeId(stripeInvoiceId: string): Promise<Invoice | null> {

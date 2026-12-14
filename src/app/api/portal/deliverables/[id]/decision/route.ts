@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { deliverableDecisionSchema } from "@/domain/schemas";
 import { InvalidStateTransitionError } from "@/domain/state-machines";
+import { sendTransactionalEmail } from "@/infrastructure/notifications/email";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import {
   getAuthenticatedFreelancer,
@@ -53,6 +54,17 @@ export async function POST(
       reviewerEmail: parsed.data.reviewerEmail || null,
       feedbackNote: parsed.data.feedbackNote,
     });
+
+    if (bundle.studio.contactEmail) {
+      await sendTransactionalEmail({
+        to: bundle.studio.contactEmail,
+        subject:
+          parsed.data.decision === "approved"
+            ? `[Approved] ${updated.title} — ${bundle.project.clientCompany}`
+            : `[Changes Requested] ${updated.title} — ${bundle.project.clientCompany}`,
+        text: `${parsed.data.reviewerName} marked "${updated.title}" as ${parsed.data.decision.replace("_", " ")}.\n\nNote: ${parsed.data.feedbackNote || "(No additional note)"}`,
+      }).catch(() => null);
+    }
 
     return NextResponse.json({ ok: true, deliverable: updated });
   } catch (error) {

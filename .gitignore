@@ -18,6 +18,7 @@ coverage/
 
 # Local sandbox runtime state
 .clientportal-sandbox.json
+public/uploads/
 
 # OS & editor
 .DS_Store

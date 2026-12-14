@@ -12,23 +12,35 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  MessageSquare,
+  Pencil,
   Plus,
   RefreshCw,
+  Send,
+  Settings,
+  Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { auditMilestoneWeights, calculateProjectProgressPct } from "@/domain/milestones";
 import { formatCurrencyCents } from "@/domain/money";
 import { inferDeliverableKindFromUrl } from "@/domain/theme";
-import type { DeliverableKind, MilestoneStatus, ProjectBundle } from "@/domain/types";
+import type { DeliverableKind, MilestoneStatus, Project, ProjectBundle } from "@/domain/types";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { InfoTooltip } from "@/components/ui/InfoTooltip";
 import {
   createDeliverableAction,
   createMilestoneAction,
+  deleteDeliverableAction,
+  deleteMilestoneAction,
+  deleteProjectAction,
+  postStudioCommentAction,
   publishDeliverableVersionAction,
   rotateProjectPasscodeAction,
+  updateMilestoneAction,
   updateMilestoneStatusAction,
+  updateProjectAction,
 } from "@/services/studio-actions";
 
 const MILESTONE_STATUSES: Array<{ value: MilestoneStatus; label: string }> = [
@@ -76,6 +88,27 @@ export function ProjectWorkbench({
   const [versionUrl, setVersionUrl] = useState("");
   const [versionNotes, setVersionNotes] = useState("");
 
+  // Project edit & delete modal state
+  const [editProjectOpen, setEditProjectOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [projTitle, setProjTitle] = useState(bundle.project.title);
+  const [projSummary, setProjSummary] = useState(bundle.project.summary);
+  const [projClientName, setProjClientName] = useState(bundle.project.clientName);
+  const [projClientCompany, setProjClientCompany] = useState(bundle.project.clientCompany);
+  const [projClientEmail, setProjClientEmail] = useState(bundle.project.clientEmail);
+  const [projStatus, setProjStatus] = useState<Project["status"]>(bundle.project.status);
+  const [projLaunchDate, setProjLaunchDate] = useState(bundle.project.targetLaunchDate ?? "");
+
+  // Milestone inline edit state
+  const [editingMsId, setEditingMsId] = useState<string | null>(null);
+  const [editMsTitle, setEditMsTitle] = useState("");
+  const [editMsDesc, setEditMsDesc] = useState("");
+  const [editMsWeight, setEditMsWeight] = useState("20");
+  const [editMsDue, setEditMsDue] = useState("");
+
+  // Freelancer reply composer state
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
   const progressPct = calculateProjectProgressPct(bundle.milestones);
   const weightAudit = auditMilestoneWeights(bundle.milestones);
 
@@ -121,10 +154,24 @@ export function ProjectWorkbench({
         setDelKind(inferDeliverableKindFromUrl(uploaded.secure_url));
         setBanner({ ok: true, text: `Uploaded "${file.name}" to Cloudinary.` });
       } else {
-        setBanner({
-          ok: true,
-          text: "Cloudinary keys are not configured yet. Paste any public image, PDF, Figma, Vercel, or Loom link below to publish immediately.",
+        const localData = new FormData();
+        localData.append("file", file);
+        localData.append("projectSlug", bundle.project.slug);
+        const localRes = await fetch("/api/uploads/local", {
+          method: "POST",
+          body: localData,
         });
+        const uploaded = await localRes.json();
+        if (!localRes.ok || !uploaded.url) {
+          throw new Error(
+            uploaded.error ??
+              "File upload failed. You can also paste any public URL below."
+          );
+        }
+        setDelAssetUrl(uploaded.url);
+        setDelAssetPublicId(uploaded.publicId ?? "");
+        setDelKind(inferDeliverableKindFromUrl(file.name));
+        setBanner({ ok: true, text: `Attached "${file.name}" locally and ready to publish.` });
       }
     } catch (error) {
       setBanner({
@@ -229,6 +276,99 @@ export function ProjectWorkbench({
     });
   }
 
+  function handleUpdateProject(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await updateProjectAction({
+        projectId: bundle.project.id,
+        title: projTitle,
+        summary: projSummary,
+        clientName: projClientName,
+        clientCompany: projClientCompany,
+        clientEmail: projClientEmail,
+        status: projStatus,
+        targetLaunchDate: projLaunchDate,
+      });
+      setBanner({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setEditProjectOpen(false);
+        router.refresh();
+      }
+    });
+  }
+
+  function handleDeleteProject() {
+    startTransition(async () => {
+      const res = await deleteProjectAction(bundle.project.id);
+      if (res.ok) {
+        router.push("/dashboard/projects");
+        router.refresh();
+      } else {
+        setBanner({ ok: false, text: res.message });
+        setConfirmDeleteOpen(false);
+      }
+    });
+  }
+
+  function handleSaveMilestone(e: React.FormEvent, milestoneId: string) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await updateMilestoneAction({
+        projectId: bundle.project.id,
+        milestoneId,
+        title: editMsTitle,
+        description: editMsDesc,
+        weightPct: Number(editMsWeight),
+        dueDate: editMsDue,
+      });
+      setBanner({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setEditingMsId(null);
+        router.refresh();
+      }
+    });
+  }
+
+  function handleDeleteMilestone(milestoneId: string) {
+    startTransition(async () => {
+      const res = await deleteMilestoneAction({
+        projectId: bundle.project.id,
+        milestoneId,
+      });
+      setBanner({ ok: res.ok, text: res.message });
+      if (res.ok) router.refresh();
+    });
+  }
+
+  function handleDeleteDeliverable(deliverableId: string) {
+    startTransition(async () => {
+      const res = await deleteDeliverableAction({
+        projectId: bundle.project.id,
+        deliverableId,
+      });
+      setBanner({ ok: res.ok, text: res.message });
+      if (res.ok) router.refresh();
+    });
+  }
+
+  function handlePostReply(e: React.FormEvent, deliverableId: string) {
+    e.preventDefault();
+    const body = (replyDrafts[deliverableId] ?? "").trim();
+    if (!body) return;
+    startTransition(async () => {
+      const res = await postStudioCommentAction({
+        projectId: bundle.project.id,
+        deliverableId,
+        body,
+      });
+      setBanner({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setReplyDrafts((prev) => ({ ...prev, [deliverableId]: "" }));
+        router.refresh();
+      }
+    });
+  }
+
   return (
     <div className="space-y-8">
       {/* Project Header Band */}
@@ -263,6 +403,23 @@ export function ProjectWorkbench({
               <ExternalLink className="h-3.5 w-3.5" />
               <span>Open Live Client Hub</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => setEditProjectOpen(true)}
+              className="pill-btn pill-btn-outline px-4 py-2 text-xs"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>Edit Workspace</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="pill-btn pill-btn-outline h-9 w-9 p-0 text-rose-600 dark:text-rose-400"
+              title="Delete Client Workspace"
+              aria-label="Delete Client Workspace"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
             <InfoTooltip
               title="Client Hub Access"
               content="Clients open this URL with the assigned passcode. No registration needed. They can review assets, approve milestones, and pay invoices directly."
@@ -308,42 +465,129 @@ export function ProjectWorkbench({
             {bundle.milestones.map((ms) => (
               <div
                 key={ms.id}
-                className="surface-card flex flex-col justify-between gap-4 rounded-3xl p-5 sm:flex-row sm:items-center"
+                className="surface-card rounded-3xl p-5 space-y-3"
               >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-[var(--surface-panel)] px-2.5 py-0.5 text-xs font-semibold tabular-nums">
-                      {ms.weightPct}%
-                    </span>
-                    <h3 className="font-medium">{ms.title}</h3>
-                    {ms.dueDate && (
-                      <span className="text-xs text-[var(--ink-muted)]">
-                        Due {ms.dueDate}
-                      </span>
-                    )}
-                  </div>
-                  {ms.description && (
-                    <p className="text-xs text-[var(--ink-secondary)]">{ms.description}</p>
-                  )}
-                </div>
+                {editingMsId === ms.id ? (
+                  <form
+                    onSubmit={(e) => handleSaveMilestone(e, ms.id)}
+                    className="space-y-3"
+                  >
+                    <div className="grid gap-3 sm:grid-cols-4">
+                      <input
+                        type="text"
+                        required
+                        value={editMsTitle}
+                        onChange={(e) => setEditMsTitle(e.target.value)}
+                        placeholder="Phase title"
+                        className="field-input sm:col-span-2"
+                      />
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={100}
+                        value={editMsWeight}
+                        onChange={(e) => setEditMsWeight(e.target.value)}
+                        placeholder="Weight %"
+                        className="field-input tabular-nums"
+                      />
+                      <input
+                        type="date"
+                        value={editMsDue}
+                        onChange={(e) => setEditMsDue(e.target.value)}
+                        className="field-input"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <input
+                        type="text"
+                        value={editMsDesc}
+                        onChange={(e) => setEditMsDesc(e.target.value)}
+                        placeholder="Short scope note (optional)"
+                        className="field-input flex-1"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="submit"
+                          disabled={isPending}
+                          className="pill-btn pill-btn-brand px-4 py-2 text-xs"
+                        >
+                          <span>Save</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingMsId(null)}
+                          className="pill-btn pill-btn-outline px-4 py-2 text-xs"
+                        >
+                          <span>Cancel</span>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-[var(--surface-panel)] px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+                          {ms.weightPct}%
+                        </span>
+                        <h3 className="font-medium">{ms.title}</h3>
+                        {ms.dueDate && (
+                          <span className="text-xs text-[var(--ink-muted)]">
+                            Due {ms.dueDate}
+                          </span>
+                        )}
+                      </div>
+                      {ms.description && (
+                        <p className="text-xs text-[var(--ink-secondary)]">{ms.description}</p>
+                      )}
+                    </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {MILESTONE_STATUSES.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => handleMilestoneStatus(ms.id, opt.value)}
-                      className={`pill-btn px-3 py-1.5 text-[11px] ${
-                        ms.status === opt.value
-                          ? "pill-btn-brand"
-                          : "pill-btn-outline text-[var(--ink-secondary)]"
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
-                </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {MILESTONE_STATUSES.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleMilestoneStatus(ms.id, opt.value)}
+                          className={`pill-btn px-3 py-1.5 text-[11px] ${
+                            ms.status === opt.value
+                              ? "pill-btn-brand"
+                              : "pill-btn-outline text-[var(--ink-secondary)]"
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => {
+                          setEditingMsId(ms.id);
+                          setEditMsTitle(ms.title);
+                          setEditMsDesc(ms.description);
+                          setEditMsWeight(String(ms.weightPct));
+                          setEditMsDue(ms.dueDate ?? "");
+                        }}
+                        className="pill-btn pill-btn-outline h-8 w-8 p-0"
+                        title="Edit Milestone"
+                        aria-label="Edit Milestone"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleDeleteMilestone(ms.id)}
+                        className="pill-btn pill-btn-outline h-8 w-8 p-0 text-rose-600 dark:text-rose-400"
+                        title="Remove Milestone"
+                        aria-label="Remove Milestone"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -539,15 +783,29 @@ export function ProjectWorkbench({
                         {del.summary}
                       </p>
                     </div>
-                    <a
-                      href={linkHref}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="pill-btn pill-btn-outline px-3.5 py-2 text-xs"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Open Latest</span>
-                    </a>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={linkHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="pill-btn pill-btn-outline px-3.5 py-2 text-xs"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Open Latest</span>
+                      </a>
+                      {del.status !== "approved" && (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleDeleteDeliverable(del.id)}
+                          className="pill-btn pill-btn-outline h-8 w-8 p-0 text-rose-600 dark:text-rose-400"
+                          title="Remove Deliverable"
+                          aria-label="Remove Deliverable"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {latest?.releaseNotes && (
@@ -564,6 +822,55 @@ export function ProjectWorkbench({
                     </p>
                   )}
 
+                  {/* Comments & Studio Reply Stream */}
+                  <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      <MessageSquare className="h-3 w-3" />
+                      <span>Discussion ({del.comments.length})</span>
+                    </div>
+                    {del.comments.length > 0 && (
+                      <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                        {del.comments.map((cmt) => (
+                          <div
+                            key={cmt.id}
+                            className="rounded-2xl bg-[var(--surface-panel)] px-3.5 py-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between text-[10px] text-[var(--ink-muted)]">
+                              <span className="font-semibold">
+                                {cmt.authorName} ({cmt.authorRole === "freelancer" ? "Studio" : "Client"})
+                              </span>
+                              <span>{new Date(cmt.createdAt).toLocaleDateString()}</span>
+                            </div>
+                            <p className="mt-0.5 text-[var(--ink-primary)]">{cmt.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <form
+                      onSubmit={(e) => handlePostReply(e, del.id)}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={replyDrafts[del.id] ?? ""}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({ ...prev, [del.id]: e.target.value }))
+                        }
+                        placeholder="Reply to client feedback..."
+                        className="field-input flex-1 py-1.5 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isPending || !(replyDrafts[del.id] ?? "").trim()}
+                        className="pill-btn pill-btn-outline h-8 w-8 p-0 disabled:opacity-40"
+                        title="Send Reply"
+                        aria-label="Send Reply"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                      </button>
+                    </form>
+                  </div>
+
                   {del.status !== "approved" && (
                     <div className="border-t border-[var(--border-hairline)] pt-3">
                       {versionTargetId === del.id ? (
@@ -572,11 +879,11 @@ export function ProjectWorkbench({
                           className="space-y-3"
                         >
                           <input
-                            type="url"
+                            type="text"
                             required
                             value={versionUrl}
                             onChange={(e) => setVersionUrl(e.target.value)}
-                            placeholder="Updated Figma, Vercel, Loom, or asset URL"
+                            placeholder="Updated Figma, Vercel, Loom, or /uploads/ link"
                             className="field-input"
                           />
                           <input
@@ -771,6 +1078,173 @@ export function ProjectWorkbench({
           </form>
         </div>
       </section>
+
+      {/* Edit Workspace Settings Modal */}
+      {editProjectOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-xl rounded-[2.2rem] bg-white dark:bg-[#0E131F] border border-neutral-200 dark:border-neutral-800 p-6 sm:p-8 shadow-2xl space-y-5 my-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
+              <h3 className="font-ui text-lg font-bold text-neutral-900 dark:text-white">
+                Edit Workspace Settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditProjectOpen(false)}
+                className="rounded-full p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white transition"
+                aria-label="Close edit dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateProject} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                    Project Title
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={projTitle}
+                    onChange={(e) => setProjTitle(e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                    Status
+                  </label>
+                  <select
+                    value={projStatus}
+                    onChange={(e) => setProjStatus(e.target.value as Project["status"])}
+                    className="field-input"
+                  >
+                    <option value="active">Active</option>
+                    <option value="completed">Completed</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                  Summary
+                </label>
+                <textarea
+                  rows={2}
+                  value={projSummary}
+                  onChange={(e) => setProjSummary(e.target.value)}
+                  className="field-input"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                    Client Contact
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={projClientName}
+                    onChange={(e) => setProjClientName(e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                    Company
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={projClientCompany}
+                    onChange={(e) => setProjClientCompany(e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                    Client Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={projClientEmail}
+                    onChange={(e) => setProjClientEmail(e.target.value)}
+                    className="field-input"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
+                  Target Launch Date
+                </label>
+                <input
+                  type="date"
+                  value={projLaunchDate}
+                  onChange={(e) => setProjLaunchDate(e.target.value)}
+                  className="field-input"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditProjectOpen(false)}
+                  className="pill-btn pill-btn-outline px-4 py-2 text-xs"
+                >
+                  <span>Cancel</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="pill-btn pill-btn-brand px-5 py-2 text-xs"
+                >
+                  <span>{isPending ? "Saving..." : "Save Workspace"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Workspace Modal */}
+      {confirmDeleteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-[2rem] bg-white dark:bg-[#0E131F] border border-neutral-200 dark:border-neutral-800 p-6 shadow-2xl space-y-4">
+            <h3 className="font-ui text-lg font-bold text-neutral-900 dark:text-white">
+              Delete Client Workspace?
+            </h3>
+            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Are you sure you want to permanently remove{" "}
+              <strong className="text-neutral-900 dark:text-white">
+                {bundle.project.title}
+              </strong>
+              ? This will remove all associated milestones, deliverables, comments, and invoices.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="pill-btn pill-btn-outline px-4 py-2 text-xs"
+              >
+                <span>Keep Workspace</span>
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleDeleteProject}
+                className="pill-btn bg-rose-600 hover:bg-rose-500 text-white px-5 py-2 text-xs"
+              >
+                <span>{isPending ? "Removing..." : "Delete Permanently"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
