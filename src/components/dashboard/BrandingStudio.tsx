@@ -2,7 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { CheckCircle2, Globe, Loader2, Lock, Palette, Save } from "lucide-react";
+import {
+  CheckCircle2,
+  Globe,
+  Loader2,
+  Lock,
+  Palette,
+  RotateCcw,
+  Save,
+  Upload,
+} from "lucide-react";
 import { buildBrandThemeTokens } from "@/domain/theme";
 import type { Studio } from "@/domain/types";
 import { BrandAvatar } from "@/components/ui/BrandAvatar";
@@ -31,8 +40,63 @@ export function BrandingStudio({ studio }: { studio: Studio }) {
   const [contactEmail, setContactEmail] = useState(studio.contactEmail);
   const [billingAddress, setBillingAddress] = useState(studio.billingAddress);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const tokens = buildBrandThemeTokens(accentHex);
+
+  async function handleLogoUpload(file: File) {
+    setUploadingLogo(true);
+    setFeedback(null);
+    try {
+      const signRes = await fetch("/api/uploads/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectSlug: "studio-logos" }),
+      });
+      const sign = await signRes.json();
+
+      if (sign.mode === "cloudinary" && sign.cloudName && sign.signature) {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("api_key", sign.apiKey);
+        formData.append("timestamp", String(sign.timestamp));
+        formData.append("signature", sign.signature);
+        formData.append("folder", sign.folder);
+
+        const uploadRes = await fetch(
+          `https://api.cloudinary.com/v1_1/${sign.cloudName}/auto/upload`,
+          { method: "POST", body: formData }
+        );
+        const uploaded = await uploadRes.json();
+        if (!uploadRes.ok || !uploaded.secure_url) {
+          throw new Error(uploaded.error?.message ?? "Cloudinary logo upload failed.");
+        }
+        setLogoUrl(uploaded.secure_url);
+        setFeedback({ ok: true, text: `Uploaded "${file.name}". Click Save Branding to apply.` });
+      } else {
+        const localData = new FormData();
+        localData.append("file", file);
+        localData.append("projectSlug", "studio-logos");
+        const localRes = await fetch("/api/uploads/local", {
+          method: "POST",
+          body: localData,
+        });
+        const uploaded = await localRes.json();
+        if (!localRes.ok || !uploaded.url) {
+          throw new Error(uploaded.error ?? "Logo upload failed.");
+        }
+        setLogoUrl(uploaded.url);
+        setFeedback({ ok: true, text: `Attached "${file.name}". Click Save Branding to apply.` });
+      }
+    } catch (error) {
+      setFeedback({
+        ok: false,
+        text: error instanceof Error ? error.message : "Could not upload logo.",
+      });
+    } finally {
+      setUploadingLogo(false);
+    }
+  }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -119,17 +183,46 @@ export function BrandingStudio({ studio }: { studio: Studio }) {
               Point a CNAME record to cname.vercel-dns.com to serve portals on your own domain.
             </p>
           </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--ink-secondary)]">
-              Logo Image URL (Cloudinary or HTTPS)
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-[var(--ink-secondary)]">
+              Studio Logo (Upload Image or HTTPS URL)
             </label>
             <input
-              type="url"
+              type="text"
               value={logoUrl}
               onChange={(e) => setLogoUrl(e.target.value)}
-              placeholder="https://res.cloudinary.com/..."
+              placeholder="https://res.cloudinary.com/... or /uploads/..."
               className="field-input"
             />
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <label className="pill-btn pill-btn-outline cursor-pointer px-3.5 py-1.5 text-xs">
+                {uploadingLogo ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                <span>{uploadingLogo ? "Uploading..." : "Upload Logo"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleLogoUpload(file);
+                  }}
+                />
+              </label>
+              {logoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setLogoUrl("")}
+                  className="pill-btn pill-btn-outline px-3 py-1.5 text-xs text-neutral-500"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

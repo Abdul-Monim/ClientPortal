@@ -28,6 +28,25 @@ export const freelancerSignupSchema = z.object({
   studioSlug: slugSchema.optional(),
 });
 
+export const assetOrExternalUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (val.startsWith("/uploads/")) return true;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Provide a valid http(s) link or uploaded file." }
+  )
+  .optional()
+  .or(z.literal(""));
+
 export const updateStudioSchema = z.object({
   studioName: z.string().trim().min(2, "Studio name is required.").max(80),
   slug: slugSchema,
@@ -42,12 +61,7 @@ export const updateStudioSchema = z.object({
     .optional()
     .or(z.literal("")),
   tagline: z.string().trim().max(140).default(""),
-  logoUrl: z
-    .string()
-    .trim()
-    .url("Logo URL must be a valid https URL.")
-    .optional()
-    .or(z.literal("")),
+  logoUrl: assetOrExternalUrlSchema,
   accentHex: hexColorSchema,
   welcomeMessage: z.string().trim().min(5).max(400),
   contactEmail: z.string().trim().email("Enter a valid contact email."),
@@ -87,25 +101,6 @@ export const createMilestoneSchema = z.object({
   weightPct: z.coerce.number().int().min(1).max(100),
   dueDate: z.string().trim().optional().or(z.literal("")),
 });
-
-export const assetOrExternalUrlSchema = z
-  .string()
-  .trim()
-  .refine(
-    (val) => {
-      if (!val) return true;
-      if (val.startsWith("/uploads/")) return true;
-      try {
-        const parsed = new URL(val);
-        return parsed.protocol === "http:" || parsed.protocol === "https:";
-      } catch {
-        return false;
-      }
-    },
-    { message: "Provide a valid http(s) link or uploaded file." }
-  )
-  .optional()
-  .or(z.literal(""));
 
 export const updateMilestoneStatusSchema = z.object({
   projectId: z.string().min(1),

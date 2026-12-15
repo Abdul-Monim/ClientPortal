@@ -24,6 +24,16 @@ describe("canonical SDD Zod validation schemas", () => {
     });
     expect(valid.success).toBe(true);
 
+    const validLocalLogo = updateStudioSchema.safeParse({
+      studioName: "Atelier Vance",
+      slug: "atelier-vance",
+      logoUrl: "/uploads/studio-logos/brand.png",
+      accentHex: "#2F5D50",
+      welcomeMessage: "Welcome to your private workspace.",
+      contactEmail: "hello@ateliervance.com",
+    });
+    expect(validLocalLogo.success).toBe(true);
+
     const badDomain = updateStudioSchema.safeParse({
       studioName: "Atelier",
       slug: "atelier",

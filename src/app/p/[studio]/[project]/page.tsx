@@ -3,6 +3,7 @@ import { buildBrandThemeTokens } from "@/domain/theme";
 import { ClientPortalHub } from "@/components/portal/ClientPortalHub";
 import { PasscodeGate } from "@/components/portal/PasscodeGate";
 import { getPortalRepository } from "@/infrastructure/repositories";
+import { verifyPasscode } from "@/infrastructure/security/passcode";
 import { getVerifiedClientPortalSession, getAuthenticatedFreelancer } from "@/services/auth";
 
 export const dynamic = "force-dynamic";
@@ -29,16 +30,34 @@ export default async function ClientPortalPage({
     getAuthenticatedFreelancer(),
   ]);
 
-  const demoPasscode = bundle.project.passcodeHint
-    ? bundle.project.passcodeHint.replace(/^Demo passcode:\s*/i, "").trim()
-    : `${bundle.project.slug.split("-")[0]}2026`;
+  const isDemoPortal = Boolean(
+    bundle.studio.slug === "atelier-vance" &&
+      bundle.project.passcodeHint?.toLowerCase().includes("demo passcode:")
+  );
 
-  const isOwnerViewing = Boolean(freelancer);
+  const demoPasscode = isDemoPortal
+    ? bundle.project.passcodeHint!.replace(/^Demo passcode:\s*/i, "").trim()
+    : undefined;
+
+  const isOwnerViewing = Boolean(
+    freelancer &&
+      (freelancer.id === bundle.studio.ownerUserId ||
+        (freelancer.mode === "sandbox" && bundle.studio.ownerUserId === "sandbox-owner-01"))
+  );
+
+  const hasValidQueryPasscode = Boolean(
+    resolvedSearchParams.passcode &&
+      verifyPasscode(
+        resolvedSearchParams.passcode,
+        bundle.project.passcodeHash,
+        bundle.project.passcodeSalt
+      )
+  );
+
   const isQueryUnlocked = Boolean(
-    resolvedSearchParams.unlock === "1" ||
-      resolvedSearchParams.demo === "1" ||
-      (resolvedSearchParams.passcode &&
-        resolvedSearchParams.passcode.toLowerCase() === demoPasscode.toLowerCase())
+    hasValidQueryPasscode ||
+      (isDemoPortal &&
+        (resolvedSearchParams.unlock === "1" || resolvedSearchParams.demo === "1"))
   );
 
   const brandStyle = {
@@ -62,6 +81,7 @@ export default async function ClientPortalPage({
           clientCompany={bundle.project.clientCompany}
           passcodeHint={bundle.project.passcodeHint}
           demoPasscode={demoPasscode}
+          isDemoPortal={isDemoPortal}
         />
       </div>
     );

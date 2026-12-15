@@ -50,7 +50,7 @@ export default async function CustomDomainPortalResolver({
           />
           <div>
             <p className="eyebrow">Client Directory</p>
-            <h1 className="font-editorial text-4xl font-semibold">{studio.studioName}</h1>
+            <h1 className="font-ui text-3xl font-bold tracking-tight">{studio.studioName}</h1>
           </div>
         </div>
         <p className="text-sm text-[var(--ink-secondary)]">{studio.welcomeMessage}</p>

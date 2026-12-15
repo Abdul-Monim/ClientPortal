@@ -149,3 +149,27 @@ export async function PATCH(request: NextRequest) {
     );
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  const { unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse) return unauthorizedResponse;
+
+  try {
+    const invoiceId =
+      request.nextUrl.searchParams.get("invoiceId") ||
+      (await request.json().catch(() => ({})))?.invoiceId;
+
+    if (!invoiceId || typeof invoiceId !== "string") {
+      return apiError("invoiceId is required.", 400);
+    }
+
+    const repo = getPortalRepository();
+    await repo.deleteInvoice(invoiceId);
+    return apiOk({ deleted: true, invoiceId });
+  } catch (error) {
+    return apiError(
+      error instanceof Error ? error.message : "Could not delete invoice.",
+      400
+    );
+  }
+}

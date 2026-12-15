@@ -88,3 +88,31 @@ export async function PATCH(
     );
   }
 }
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse) return unauthorizedResponse;
+
+  try {
+    const { id: projectId } = await context.params;
+    const deliverableId =
+      request.nextUrl.searchParams.get("deliverableId") ||
+      (await request.json().catch(() => ({})))?.deliverableId;
+
+    if (!deliverableId || typeof deliverableId !== "string") {
+      return apiError("deliverableId is required.", 400);
+    }
+
+    const repo = getPortalRepository();
+    await repo.deleteDeliverable(projectId, deliverableId);
+    return apiOk({ deleted: true, deliverableId });
+  } catch (error) {
+    return apiError(
+      error instanceof Error ? error.message : "Could not remove deliverable.",
+      400
+    );
+  }
+}
