@@ -23,9 +23,11 @@ import { CircularLoader } from "@/components/ui/CircularLoader";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { freelancerLoginSchema, freelancerSignupSchema } from "@/domain/schemas";
+import { DEV_FREELANCER_ACCOUNT } from "@/infrastructure/config/dev-accounts";
 
 interface AuthModuleProps {
   initialMode?: "login" | "signup";
+  showDevLogin?: boolean;
 }
 
 function calculatePasswordStrength(pass: string): {
@@ -45,7 +47,10 @@ function calculatePasswordStrength(pass: string): {
   return { score: 4, label: "Strong", color: "bg-emerald-500" };
 }
 
-export function AuthModule({ initialMode = "login" }: AuthModuleProps) {
+export function AuthModule({
+  initialMode = "login",
+  showDevLogin = false,
+}: AuthModuleProps) {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "signup">(initialMode);
   const [showPassword, setShowPassword] = useState(false);
@@ -79,7 +84,10 @@ export function AuthModule({ initialMode = "login" }: AuthModuleProps) {
       const res = await fetch("/api/v1/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: "dev@clientportal.local", password: "developer123" }),
+        body: JSON.stringify({
+          email: DEV_FREELANCER_ACCOUNT.email,
+          password: DEV_FREELANCER_ACCOUNT.password,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -265,22 +273,22 @@ export function AuthModule({ initialMode = "login" }: AuthModuleProps) {
               </p>
             </div>
 
-            {/* Dev Fast-Track Card (Shown on Login Mode) */}
-            {mode === "login" && !confirmationNotice && (
+            {/* Single Dev Testing Account Card (Strictly Dev/Sandbox Mode Only) */}
+            {mode === "login" && !confirmationNotice && showDevLogin && (
               <div className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-amber-500" />
                     <span className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                      Dev & Debugging Fast-Track
+                      Dev Studio Testing Account
                     </span>
                   </div>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300">
-                    Local Demo
+                    1 Dev Acc
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 leading-relaxed">
-                  Fast-track login with pre-populated demo studio (Atelier Vance, 5 client portals, invoices, and deliverables).
+                  Isolated dev testing studio with 1 sample client portal. New user accounts start completely empty with zero dummy data.
                 </p>
                 <button
                   type="button"
@@ -289,16 +297,16 @@ export function AuthModule({ initialMode = "login" }: AuthModuleProps) {
                   className="w-full rounded-full py-2.5 px-4 text-xs font-semibold bg-amber-500 text-neutral-950 hover:bg-amber-400 transition flex items-center justify-center gap-2 shadow-xs disabled:opacity-50 active:scale-[0.98]"
                 >
                   {loading ? <CircularLoader size="xs" /> : <Zap className="h-3.5 w-3.5 fill-current" />}
-                  <span>1-Click Dev Sign-In (dev@clientportal.local)</span>
+                  <span>Sign In as Dev Studio ({DEV_FREELANCER_ACCOUNT.email})</span>
                 </button>
               </div>
             )}
 
-            {mode === "login" && !confirmationNotice && (
+            {mode === "login" && !confirmationNotice && showDevLogin && (
               <div className="relative flex items-center justify-center my-4">
                 <div className="w-full border-t border-neutral-200 dark:border-neutral-800" />
                 <span className="absolute bg-white dark:bg-[#0B0F17] px-3 text-[10px] uppercase tracking-wider text-neutral-400 font-semibold">
-                  Or Sign In with Supabase Auth
+                  Or Sign In to Your Studio
                 </span>
               </div>
             )}
@@ -358,7 +366,7 @@ export function AuthModule({ initialMode = "login" }: AuthModuleProps) {
                           }
                         }}
                         onBlur={() => setTouched((p) => ({ ...p, studioName: true }))}
-                        placeholder="Atelier Vance"
+                        placeholder="Northline Studio"
                         className={`w-full rounded-full border bg-neutral-50 dark:bg-[#111726] pl-11 pr-10 py-3 text-sm text-neutral-900 dark:text-white transition focus:outline-hidden ${
                           touched.studioName && isStudioNameValid
                             ? "border-emerald-500/80 ring-1 ring-emerald-500/30"

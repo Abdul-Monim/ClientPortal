@@ -21,6 +21,7 @@ import { sendTransactionalEmail } from "@/infrastructure/notifications/email";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import { hashPasscode } from "@/infrastructure/security/passcode";
 import { getAuthenticatedFreelancer } from "./auth";
+import { requireOwnedInvoice, requireOwnedProject } from "./ownership";
 
 export interface ActionResult<T = undefined> {
   ok: boolean;
@@ -124,7 +125,7 @@ export async function rotateProjectPasscodeAction(
   input: unknown
 ): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = rotatePasscodeSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -133,7 +134,7 @@ export async function rotateProjectPasscodeAction(
       };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     const { hash, salt } = hashPasscode(parsed.data.newPasscode);
     await repo.rotateProjectPasscode(
       parsed.data.projectId,
@@ -158,7 +159,7 @@ export async function rotateProjectPasscodeAction(
 
 export async function createMilestoneAction(input: unknown): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = createMilestoneSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -167,7 +168,7 @@ export async function createMilestoneAction(input: unknown): Promise<ActionResul
       };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     await repo.createMilestone({
       projectId: parsed.data.projectId,
       title: parsed.data.title,
@@ -191,13 +192,13 @@ export async function updateMilestoneStatusAction(
   input: unknown
 ): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = updateMilestoneStatusSchema.safeParse(input);
     if (!parsed.success) {
       return { ok: false, message: "Invalid milestone status." };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     await repo.updateMilestoneStatus(
       parsed.data.projectId,
       parsed.data.milestoneId,
@@ -217,7 +218,7 @@ export async function updateMilestoneStatusAction(
 
 export async function createDeliverableAction(input: unknown): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = createDeliverableSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -226,7 +227,7 @@ export async function createDeliverableAction(input: unknown): Promise<ActionRes
       };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     await repo.createDeliverable({
       projectId: parsed.data.projectId,
       milestoneId: parsed.data.milestoneId || null,
@@ -255,7 +256,7 @@ export async function publishDeliverableVersionAction(
   input: unknown
 ): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = publishDeliverableVersionSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -264,7 +265,7 @@ export async function publishDeliverableVersionAction(
       };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     const updated = await repo.publishDeliverableVersion({
       projectId: parsed.data.projectId,
       deliverableId: parsed.data.deliverableId,
@@ -291,7 +292,7 @@ export async function publishDeliverableVersionAction(
 
 export async function createInvoiceAction(input: unknown): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = createInvoiceSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -300,11 +301,7 @@ export async function createInvoiceAction(input: unknown): Promise<ActionResult>
       };
     }
 
-    const repo = getPortalRepository();
-    const bundle = await repo.getProjectBundleById(parsed.data.projectId);
-    if (!bundle) {
-      return { ok: false, message: "Selected project could not be found." };
-    }
+    const { repo, bundle } = await requireOwnedProject(parsed.data.projectId, user);
 
     const lineItemDrafts = parsed.data.lineItems.map((item, idx) => {
       const unitAmountCents = dollarsToCents(item.unitAmountDollars);
@@ -376,8 +373,8 @@ export async function updateInvoiceStatusAction(params: {
   paymentMethodNote?: string;
 }): Promise<ActionResult> {
   try {
-    await requireFreelancer();
-    const repo = getPortalRepository();
+    const user = await requireFreelancer();
+    const { repo } = await requireOwnedInvoice(params.invoiceId, user);
     await repo.updateInvoiceStatus(params.invoiceId, params.status, {
       paymentMethodNote: params.paymentMethodNote,
     });
@@ -397,7 +394,7 @@ export async function updateInvoiceStatusAction(params: {
 
 export async function updateProjectAction(input: unknown): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = updateProjectSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -406,7 +403,7 @@ export async function updateProjectAction(input: unknown): Promise<ActionResult>
       };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     await repo.updateProject({
       projectId: parsed.data.projectId,
       title: parsed.data.title,
@@ -433,8 +430,8 @@ export async function updateProjectAction(input: unknown): Promise<ActionResult>
 
 export async function deleteProjectAction(projectId: string): Promise<ActionResult> {
   try {
-    await requireFreelancer();
-    const repo = getPortalRepository();
+    const user = await requireFreelancer();
+    const { repo } = await requireOwnedProject(projectId, user);
     await repo.deleteProject(projectId);
 
     revalidatePath("/dashboard");
@@ -451,7 +448,7 @@ export async function deleteProjectAction(projectId: string): Promise<ActionResu
 
 export async function updateMilestoneAction(input: unknown): Promise<ActionResult> {
   try {
-    await requireFreelancer();
+    const user = await requireFreelancer();
     const parsed = updateMilestoneSchema.safeParse(input);
     if (!parsed.success) {
       return {
@@ -460,7 +457,7 @@ export async function updateMilestoneAction(input: unknown): Promise<ActionResul
       };
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(parsed.data.projectId, user);
     await repo.updateMilestone({
       projectId: parsed.data.projectId,
       milestoneId: parsed.data.milestoneId,
@@ -486,8 +483,8 @@ export async function deleteMilestoneAction(params: {
   milestoneId: string;
 }): Promise<ActionResult> {
   try {
-    await requireFreelancer();
-    const repo = getPortalRepository();
+    const user = await requireFreelancer();
+    const { repo } = await requireOwnedProject(params.projectId, user);
     await repo.deleteMilestone(params.projectId, params.milestoneId);
 
     revalidatePath(`/dashboard/projects/${params.projectId}`);
@@ -506,8 +503,8 @@ export async function deleteDeliverableAction(params: {
   deliverableId: string;
 }): Promise<ActionResult> {
   try {
-    await requireFreelancer();
-    const repo = getPortalRepository();
+    const user = await requireFreelancer();
+    const { repo } = await requireOwnedProject(params.projectId, user);
     await repo.deleteDeliverable(params.projectId, params.deliverableId);
 
     revalidatePath(`/dashboard/projects/${params.projectId}`);
@@ -526,8 +523,8 @@ export async function deleteInvoiceAction(params: {
   projectId: string;
 }): Promise<ActionResult> {
   try {
-    await requireFreelancer();
-    const repo = getPortalRepository();
+    const user = await requireFreelancer();
+    const { repo } = await requireOwnedInvoice(params.invoiceId, user);
     await repo.deleteInvoice(params.invoiceId);
 
     revalidatePath("/dashboard");
@@ -550,8 +547,8 @@ export async function postStudioCommentAction(params: {
 }): Promise<ActionResult> {
   try {
     const user = await requireFreelancer();
-    const repo = getPortalRepository();
-    const studio = await repo.getStudioForOwner(user.id);
+    const { repo, bundle } = await requireOwnedProject(params.projectId, user);
+    const studio = bundle.studio;
     const parsed = deliverableCommentSchema.safeParse({
       authorName: studio.studioName,
       body: params.body,

@@ -5,6 +5,7 @@ import {
   getAuthenticatedFreelancer,
   getVerifiedClientPortalSession,
 } from "@/services/auth";
+import { isStudioOwnedByFreelancer } from "@/services/ownership";
 
 export async function GET(
   _request: NextRequest,
@@ -23,10 +24,14 @@ export async function GET(
       getAuthenticatedFreelancer(),
     ]);
 
-    if (!clientSession && !freelancer) {
+    const isOwner = Boolean(
+      freelancer && isStudioOwnedByFreelancer(data.studio, freelancer)
+    );
+
+    if (!clientSession && !isOwner) {
       return NextResponse.json(
-        { error: "Please sign in to download this invoice." },
-        { status: 401 }
+        { error: "You are not authorized to download this invoice." },
+        { status: freelancer ? 403 : 401 }
       );
     }
 

@@ -2,9 +2,12 @@ import { notFound } from "next/navigation";
 import { buildBrandThemeTokens } from "@/domain/theme";
 import { ClientPortalHub } from "@/components/portal/ClientPortalHub";
 import { PasscodeGate } from "@/components/portal/PasscodeGate";
+import { DEV_CLIENT_PORTAL } from "@/infrastructure/config/dev-accounts";
+import { isDevTestModeEnabled } from "@/infrastructure/config/env";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import { verifyPasscode } from "@/infrastructure/security/passcode";
 import { getVerifiedClientPortalSession, getAuthenticatedFreelancer } from "@/services/auth";
+import { verifyBundleOwner } from "@/services/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -31,19 +34,14 @@ export default async function ClientPortalPage({
   ]);
 
   const isDemoPortal = Boolean(
-    bundle.studio.slug === "atelier-vance" &&
-      bundle.project.passcodeHint?.toLowerCase().includes("demo passcode:")
+    isDevTestModeEnabled() &&
+      bundle.studio.slug === DEV_CLIENT_PORTAL.studioSlug &&
+      bundle.project.slug === DEV_CLIENT_PORTAL.projectSlug
   );
 
-  const demoPasscode = isDemoPortal
-    ? bundle.project.passcodeHint!.replace(/^Demo passcode:\s*/i, "").trim()
-    : undefined;
+  const demoPasscode = isDemoPortal ? DEV_CLIENT_PORTAL.passcode : undefined;
 
-  const isOwnerViewing = Boolean(
-    freelancer &&
-      (freelancer.id === bundle.studio.ownerUserId ||
-        (freelancer.mode === "sandbox" && bundle.studio.ownerUserId === "sandbox-owner-01"))
-  );
+  const isOwnerViewing = verifyBundleOwner(bundle, freelancer);
 
   const hasValidQueryPasscode = Boolean(
     resolvedSearchParams.passcode &&

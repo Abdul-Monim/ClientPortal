@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { formatCurrencyCents } from "@/domain/money";
+import { isDevTestModeEnabled } from "@/infrastructure/config/env";
 import { sendTransactionalEmail } from "@/infrastructure/notifications/email";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import {
   getAuthenticatedFreelancer,
   getVerifiedClientPortalSession,
 } from "@/services/auth";
+import { verifyBundleOwner } from "@/services/ownership";
 
 export async function POST(
   request: NextRequest,
@@ -30,11 +32,12 @@ export async function POST(
       getVerifiedClientPortalSession(bundle.project.id, bundle.project.passcodeVersion),
       getAuthenticatedFreelancer(),
     ]);
+    const isOwner = verifyBundleOwner(bundle, freelancer);
 
-    if (!clientSession && !freelancer) {
+    if (!clientSession && !isOwner) {
       return NextResponse.json(
         { error: "Please unlock this client portal before paying an invoice." },
-        { status: 401 }
+        { status: freelancer ? 403 : 401 }
       );
     }
 
@@ -50,13 +53,24 @@ export async function POST(
       );
     }
 
-    // If Stripe hosted URL is present and client requested direct redirect
-    if (body?.useStripe && invoice.stripeHostedUrl) {
+    // If Stripe hosted URL is present, always direct settlement through Stripe checkout
+    if (invoice.stripeHostedUrl) {
       return NextResponse.json({
         ok: true,
         checkoutUrl: invoice.stripeHostedUrl,
         message: "Redirecting to Stripe hosted invoice checkout.",
       });
+    }
+
+    // Without Stripe webhook settlement, direct client click is restricted to studio owner or dev testing mode
+    if (!isOwner && !isDevTestModeEnabled()) {
+      return NextResponse.json(
+        {
+          error:
+            "Online card checkout is not enabled for this invoice. Please remit bank wire and ask your studio to confirm settlement.",
+        },
+        { status: 400 }
+      );
     }
 
     // Process payment settlement

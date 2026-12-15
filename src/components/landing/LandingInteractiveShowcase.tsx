@@ -94,10 +94,10 @@ export function LandingInteractiveShowcase({
                   </div>
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                      Private Client Portal &bull; Meridian Rebrand
+                      Private White-Label Client Portal
                     </div>
                     <div className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                      Zero login required &bull; Unlocked with passcode: <code className="bg-neutral-200/70 dark:bg-neutral-800 px-2 py-0.5 rounded text-xs">meridian2026</code>
+                      Zero account friction &bull; Protected by unique project passcode
                     </div>
                   </div>
                 </div>
@@ -290,21 +290,21 @@ export function LandingInteractiveShowcase({
                 </div>
 
                 <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/20">
-                  <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Approval Rate</div>
-                  <div className="mt-2 text-2xl font-bold text-emerald-950 dark:text-emerald-100">96.8%</div>
-                  <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">+4.2% this month</div>
+                  <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Approval FSM</div>
+                  <div className="mt-2 text-2xl font-bold text-emerald-950 dark:text-emerald-100">3-State</div>
+                  <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400">Signed timestamp audit log</div>
                 </div>
 
                 <div className="rounded-2xl border border-amber-100 bg-amber-50/70 p-4 dark:border-amber-900/40 dark:bg-amber-950/20">
-                  <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Outstanding Invoices</div>
-                  <div className="mt-2 text-2xl font-bold text-amber-950 dark:text-amber-100">$6,200</div>
-                  <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">2 pending settlement</div>
+                  <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Milestone Math</div>
+                  <div className="mt-2 text-2xl font-bold text-amber-950 dark:text-amber-100">100% Cap</div>
+                  <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">Weighted progress engine</div>
                 </div>
 
                 <div className="rounded-2xl border border-neutral-200 bg-neutral-100/70 p-4 dark:border-neutral-800 dark:bg-neutral-800/40">
-                  <div className="text-xs font-semibold text-neutral-800 dark:text-neutral-300">Total Billed</div>
-                  <div className="mt-2 text-2xl font-bold text-neutral-950 dark:text-white">$38,400</div>
-                  <div className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">All clients to date</div>
+                  <div className="text-xs font-semibold text-neutral-800 dark:text-neutral-300">Financial Precision</div>
+                  <div className="mt-2 text-2xl font-bold text-neutral-950 dark:text-white">Integer Cents</div>
+                  <div className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">Stripe + PDF receipt parity</div>
                 </div>
               </div>
 

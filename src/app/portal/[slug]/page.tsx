@@ -1,5 +1,8 @@
 import { notFound, redirect } from "next/navigation";
+import { DEV_FREELANCER_ACCOUNT } from "@/infrastructure/config/dev-accounts";
+import { isDevTestModeEnabled } from "@/infrastructure/config/env";
 import { getPortalRepository } from "@/infrastructure/repositories";
+import { getAuthenticatedFreelancer } from "@/services/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,23 +12,25 @@ export default async function LegacyPortalSlugRedirect({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  const freelancer = await getAuthenticatedFreelancer();
   const repo = getPortalRepository();
-  const studio = await repo.getStudioForOwner();
 
-  // Try direct lookup with default studio slug first
-  const directBundle = await repo.getProjectBundleBySlugs(studio.slug, slug);
-  if (directBundle) {
-    redirect(`/p/${studio.slug}/${directBundle.project.slug}`);
+  if (freelancer) {
+    const studio = await repo.getStudioForOwner(freelancer.id);
+    const matched = await repo.getProjectBundleBySlugs(studio.slug, slug);
+    if (matched) {
+      redirect(`/p/${studio.slug}/${matched.project.slug}`);
+    }
   }
 
-  // Fallback: list all projects across studio
-  const allProjects = await repo.listProjects(studio.id);
-  const matched = allProjects.find(
-    (p) => p.slug.toLowerCase() === slug.toLowerCase() || p.id.toLowerCase() === slug.toLowerCase()
-  );
-
-  if (matched) {
-    redirect(`/p/${studio.slug}/${matched.slug}`);
+  if (isDevTestModeEnabled()) {
+    const devBundle = await repo.getProjectBundleBySlugs(
+      DEV_FREELANCER_ACCOUNT.studioSlug,
+      slug
+    );
+    if (devBundle) {
+      redirect(`/p/${devBundle.studio.slug}/${devBundle.project.slug}`);
+    }
   }
 
   notFound();

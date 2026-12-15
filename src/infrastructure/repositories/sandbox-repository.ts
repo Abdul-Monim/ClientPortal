@@ -19,7 +19,15 @@ import type {
   ProjectBundle,
   Studio,
 } from "@/domain/types";
-import { createInitialSandboxState, type SandboxDatabaseState } from "./seed-data";
+import {
+  DEV_FREELANCER_ACCOUNT,
+  MAX_ACTIVE_PROJECTS_PER_STUDIO,
+} from "@/infrastructure/config/dev-accounts";
+import {
+  createInitialSandboxState,
+  type LocalSandboxAccount,
+  type SandboxDatabaseState,
+} from "./seed-data";
 import type {
   AddCommentInput,
   CreateDeliverableInput,
@@ -41,12 +49,18 @@ function loadState(filePath: string): SandboxDatabaseState {
     if (fs.existsSync(filePath)) {
       const raw = fs.readFileSync(filePath, "utf8");
       const parsed = JSON.parse(raw) as SandboxDatabaseState;
-      if (parsed?.studio?.id && Array.isArray(parsed.projects)) {
+      if (
+        parsed?.schemaVersion === 2 &&
+        parsed?.studio?.id &&
+        parsed?.studios &&
+        parsed?.localAccounts &&
+        Array.isArray(parsed.projects)
+      ) {
         return parsed;
       }
     }
   } catch {
-    // Fall back to clean seed state if local sandbox cache is unreadable
+    // Fall back to clean seed state if local sandbox cache is unreadable or outdated
   }
   const initial = createInitialSandboxState();
   saveState(filePath, initial);
@@ -98,35 +112,152 @@ export class SandboxPortalRepository implements PortalRepository {
     });
   }
 
-  async getStudioForOwner(): Promise<Studio> {
-    return this.read().studio;
+  private listAllStudios(state: SandboxDatabaseState): Studio[] {
+    const map = new Map<string, Studio>();
+    if (state.studio) map.set(state.studio.id, state.studio);
+    for (const s of Object.values(state.studios ?? {})) {
+      map.set(s.id, s);
+    }
+    return Array.from(map.values());
+  }
+
+  private resolveStudioForProject(state: SandboxDatabaseState, projectId: string): Studio {
+    const project = state.projects.find((p) => p.id === projectId);
+    if (project) {
+      const matched = state.studios?.[project.studioId];
+      if (matched) return matched;
+    }
+    return state.studio;
+  }
+
+  findLocalAccountByEmail(email: string): LocalSandboxAccount | null {
+    const state = this.read();
+    return state.localAccounts[email.trim().toLowerCase()] ?? null;
+  }
+
+  async registerLocalAccount(input: {
+    userId: string;
+    email: string;
+    passwordHash: string;
+    passwordSalt: string;
+    studioName: string;
+    studioSlug: string;
+  }): Promise<{ account: LocalSandboxAccount; studio: Studio }> {
+    const state = this.read();
+    const normalizedEmail = input.email.trim().toLowerCase();
+    if (
+      normalizedEmail === DEV_FREELANCER_ACCOUNT.email ||
+      state.localAccounts[normalizedEmail]
+    ) {
+      throw new Error("An account with this studio email already exists.");
+    }
+
+    const baseSlug = input.studioSlug.trim().toLowerCase() || `studio-${input.userId.slice(0, 8)}`;
+    const existingSlugs = new Set(
+      this.listAllStudios(state).map((s) => s.slug.toLowerCase())
+    );
+    const uniqueSlug = existingSlugs.has(baseSlug)
+      ? `${baseSlug}-${randomUUID().slice(0, 4)}`
+      : baseSlug;
+
+    const now = new Date().toISOString();
+    const studio: Studio = {
+      id: `studio-${randomUUID().slice(0, 8)}`,
+      ownerUserId: input.userId,
+      slug: uniqueSlug,
+      customDomain: null,
+      studioName: input.studioName.trim(),
+      tagline: "Independent Client Portal Hub",
+      logoUrl: null,
+      accentHex: "#2F5D50",
+      welcomeMessage: `Welcome to the ${input.studioName.trim()} client hub. Track milestones, review deliverables, and pay invoices here.`,
+      contactEmail: normalizedEmail,
+      billingAddress: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const account: LocalSandboxAccount = {
+      userId: input.userId,
+      email: normalizedEmail,
+      passwordHash: input.passwordHash,
+      passwordSalt: input.passwordSalt,
+      studioId: studio.id,
+    };
+
+    state.studios[studio.id] = studio;
+    state.localAccounts[normalizedEmail] = account;
+    this.commit(state);
+    return { account, studio };
+  }
+
+  async getStudioForOwner(ownerUserId?: string): Promise<Studio> {
+    const state = this.read();
+    const targetOwner = ownerUserId?.trim();
+    if (!targetOwner || targetOwner === DEV_FREELANCER_ACCOUNT.id) {
+      return state.studios[DEV_FREELANCER_ACCOUNT.studioId] ?? state.studio;
+    }
+
+    const existing = this.listAllStudios(state).find(
+      (s) => s.ownerUserId === targetOwner
+    );
+    if (existing) {
+      return existing;
+    }
+
+    const now = new Date().toISOString();
+    const freshStudio: Studio = {
+      id: `studio-${randomUUID().slice(0, 8)}`,
+      ownerUserId: targetOwner,
+      slug: `studio-${targetOwner.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10).toLowerCase() || randomUUID().slice(0, 6)}`,
+      customDomain: null,
+      studioName: "My Studio",
+      tagline: "Private Client Delivery Hub",
+      logoUrl: null,
+      accentHex: "#2F5D50",
+      welcomeMessage:
+        "Welcome to your client hub. Track milestones, inspect deliverables, and download invoices here.",
+      contactEmail: "",
+      billingAddress: "",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    state.studios[freshStudio.id] = freshStudio;
+    this.commit(state);
+    return freshStudio;
   }
 
   async getStudioBySlug(slug: string): Promise<Studio | null> {
     const state = this.read();
-    return state.studio.slug.toLowerCase() === slug.toLowerCase() ? state.studio : null;
+    return (
+      this.listAllStudios(state).find(
+        (s) => s.slug.toLowerCase() === slug.toLowerCase()
+      ) ?? null
+    );
   }
 
   async getStudioByCustomDomain(domain: string): Promise<Studio | null> {
     const state = this.read();
     const target = domain.toLowerCase();
-    if (state.studio.customDomain?.toLowerCase() === target) {
-      return state.studio;
-    }
+    const studios = this.listAllStudios(state);
+    const exact = studios.find((s) => s.customDomain?.toLowerCase() === target);
+    if (exact) return exact;
     const subdomain = target.split(".")[0];
-    if (subdomain && state.studio.slug.toLowerCase() === subdomain) {
-      return state.studio;
+    if (subdomain) {
+      return studios.find((s) => s.slug.toLowerCase() === subdomain) ?? null;
     }
     return null;
   }
 
   async updateStudio(studioId: string, input: UpdateStudioInput): Promise<Studio> {
     const state = this.read();
-    if (state.studio.id !== studioId) {
+    const target = state.studios[studioId] ?? (state.studio.id === studioId ? state.studio : null);
+    if (!target) {
       throw new Error("Studio not found.");
     }
-    state.studio = {
-      ...state.studio,
+    const updated: Studio = {
+      ...target,
       studioName: input.studioName,
       slug: input.slug,
       customDomain: input.customDomain,
@@ -138,8 +269,12 @@ export class SandboxPortalRepository implements PortalRepository {
       billingAddress: input.billingAddress,
       updatedAt: new Date().toISOString(),
     };
+    state.studios[studioId] = updated;
+    if (state.studio.id === studioId) {
+      state.studio = updated;
+    }
     this.commit(state);
-    return state.studio;
+    return updated;
   }
 
   async listProjects(studioId: string): Promise<Project[]> {
@@ -159,19 +294,32 @@ export class SandboxPortalRepository implements PortalRepository {
     projectSlug: string
   ): Promise<ProjectBundle | null> {
     const state = this.read();
-    if (state.studio.slug.toLowerCase() !== studioSlug.toLowerCase()) {
+    const studio = this.listAllStudios(state).find(
+      (s) => s.slug.toLowerCase() === studioSlug.toLowerCase()
+    );
+    if (!studio) {
       return null;
     }
     const project = state.projects.find(
-      (p) => p.slug.toLowerCase() === projectSlug.toLowerCase()
+      (p) =>
+        p.studioId === studio.id &&
+        p.slug.toLowerCase() === projectSlug.toLowerCase()
     );
     if (!project) return null;
-    return this.assembleBundle(state, project);
+    return this.assembleBundle(state, project, studio);
   }
 
-  private assembleBundle(state: SandboxDatabaseState, project: Project): ProjectBundle {
+  private assembleBundle(
+    state: SandboxDatabaseState,
+    project: Project,
+    studioOverride?: Studio
+  ): ProjectBundle {
+    const ownerStudio =
+      studioOverride ??
+      state.studios?.[project.studioId] ??
+      state.studio;
     return {
-      studio: state.studio,
+      studio: ownerStudio,
       project,
       milestones: state.milestones
         .filter((m) => m.projectId === project.id)
@@ -186,12 +334,21 @@ export class SandboxPortalRepository implements PortalRepository {
 
   async createProject(studioId: string, input: CreateProjectInput): Promise<Project> {
     const state = this.read();
+    const activeCount = state.projects.filter(
+      (p) => p.studioId === studioId && p.status !== "archived"
+    ).length;
+    if (activeCount >= MAX_ACTIVE_PROJECTS_PER_STUDIO) {
+      throw new Error(
+        `Zero-cost plan limit reached: maximum ${MAX_ACTIVE_PROJECTS_PER_STUDIO} active portals per studio.`
+      );
+    }
     const duplicate = state.projects.find(
       (p) => p.studioId === studioId && p.slug.toLowerCase() === input.slug.toLowerCase()
     );
     if (duplicate) {
       throw new Error("A project with this URL slug already exists.");
     }
+    const ownerStudio = state.studios?.[studioId] ?? state.studio;
     const now = new Date().toISOString();
     const project: Project = {
       id: `proj-${randomUUID().slice(0, 8)}`,
@@ -215,7 +372,7 @@ export class SandboxPortalRepository implements PortalRepository {
     this.appendActivity(state, {
       projectId: project.id,
       type: "project_created",
-      actorName: state.studio.studioName,
+      actorName: ownerStudio.studioName,
       actorRole: "freelancer",
       message: `Initialized client portal for ${project.clientCompany}.`,
     });
@@ -588,15 +745,20 @@ export class SandboxPortalRepository implements PortalRepository {
     if (!invoice) return null;
     const project = state.projects.find((p) => p.id === invoice.projectId);
     if (!project) return null;
-    return { invoice, project, studio: state.studio };
+    return {
+      invoice,
+      project,
+      studio: this.resolveStudioForProject(state, project.id),
+    };
   }
 
   async createInvoice(input: CreateInvoiceInput): Promise<Invoice> {
     const state = this.read();
+    const ownerStudio = this.resolveStudioForProject(state, input.projectId);
     const totals = calculateInvoiceTotals(input.lineItems, input.taxBps);
     const now = new Date().toISOString();
     const seq = 101 + state.invoices.length;
-    const prefix = state.studio.studioName
+    const prefix = ownerStudio.studioName
       .split(/\s+/)
       .map((w) => w[0]?.toUpperCase() ?? "")
       .join("")
@@ -630,7 +792,7 @@ export class SandboxPortalRepository implements PortalRepository {
     this.appendActivity(state, {
       projectId: input.projectId,
       type: input.status === "sent" ? "invoice_sent" : "invoice_created",
-      actorName: state.studio.studioName,
+      actorName: ownerStudio.studioName,
       actorRole: "freelancer",
       message: `${input.status === "sent" ? "Issued" : "Drafted"} invoice ${invoice.invoiceNumber}.`,
     });
@@ -647,6 +809,7 @@ export class SandboxPortalRepository implements PortalRepository {
     const invoice = state.invoices.find((i) => i.id === invoiceId);
     if (!invoice) throw new Error("Invoice not found.");
 
+    const ownerStudio = this.resolveStudioForProject(state, invoice.projectId);
     assertInvoiceTransition(invoice.status, status);
     const now = new Date().toISOString();
     invoice.status = status;
@@ -664,7 +827,7 @@ export class SandboxPortalRepository implements PortalRepository {
           : status === "void"
             ? "invoice_voided"
             : "invoice_sent",
-      actorName: state.studio.studioName,
+      actorName: ownerStudio.studioName,
       actorRole: "freelancer",
       message: `Marked invoice ${invoice.invoiceNumber} as ${status}.`,
     });
@@ -679,11 +842,12 @@ export class SandboxPortalRepository implements PortalRepository {
     if (invoice.status === "paid") {
       throw new Error("Settled invoices cannot be deleted. Keep them for accounting history.");
     }
+    const ownerStudio = this.resolveStudioForProject(state, invoice.projectId);
     state.invoices = state.invoices.filter((i) => i.id !== invoiceId);
     this.appendActivity(state, {
       projectId: invoice.projectId,
       type: "invoice_voided",
-      actorName: state.studio.studioName,
+      actorName: ownerStudio.studioName,
       actorRole: "freelancer",
       message: `Deleted draft/unpaid invoice ${invoice.invoiceNumber}.`,
     });

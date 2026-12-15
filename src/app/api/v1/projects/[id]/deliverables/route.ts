@@ -8,14 +8,14 @@ import {
   apiOk,
   requireApiFreelancer,
 } from "@/infrastructure/http/api-response";
-import { getPortalRepository } from "@/infrastructure/repositories";
+import { OwnershipError, requireOwnedProject } from "@/services/ownership";
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const { id: projectId } = await context.params;
@@ -29,7 +29,7 @@ export async function POST(
       );
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(projectId, freelancer);
     const deliverable = await repo.createDeliverable({
       projectId,
       milestoneId: parsed.data.milestoneId || null,
@@ -44,6 +44,9 @@ export async function POST(
     });
     return apiOk(deliverable, 201);
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not publish deliverable.",
       400
@@ -55,8 +58,8 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const { id: projectId } = await context.params;
@@ -70,7 +73,7 @@ export async function PATCH(
       );
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(projectId, freelancer);
     const updated = await repo.publishDeliverableVersion({
       projectId,
       deliverableId: parsed.data.deliverableId,
@@ -82,6 +85,9 @@ export async function PATCH(
     });
     return apiOk(updated);
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not publish version.",
       400
@@ -93,8 +99,8 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const { id: projectId } = await context.params;
@@ -106,10 +112,13 @@ export async function DELETE(
       return apiError("deliverableId is required.", 400);
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(projectId, freelancer);
     await repo.deleteDeliverable(projectId, deliverableId);
     return apiOk({ deleted: true, deliverableId });
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not remove deliverable.",
       400

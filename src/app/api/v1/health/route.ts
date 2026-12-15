@@ -1,22 +1,42 @@
+import { DEV_FREELANCER_ACCOUNT } from "@/infrastructure/config/dev-accounts";
 import {
   getRuntimeMode,
   isCloudinaryConfigured,
+  isDevTestModeEnabled,
   isResendConfigured,
   isStripeConfigured,
+  isSupabaseAuthConfigured,
   isSupabaseConfigured,
 } from "@/infrastructure/config/env";
 import { apiOk } from "@/infrastructure/http/api-response";
+import { getPortalRepository } from "@/infrastructure/repositories";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  let databaseReady = false;
+  let databaseError: string | null = null;
+
+  try {
+    const repo = getPortalRepository();
+    await repo.getStudioForOwner(DEV_FREELANCER_ACCOUNT.id);
+    databaseReady = true;
+  } catch (error) {
+    databaseError =
+      error instanceof Error ? error.message : "Repository probe failed.";
+  }
+
   return apiOk({
     service: "clientportal-api",
     version: "v1",
-    status: "operational",
+    status: databaseReady ? "operational" : "degraded",
     runtimeMode: getRuntimeMode(),
+    devTestMode: isDevTestModeEnabled(),
     integrations: {
+      supabaseAuth: isSupabaseAuthConfigured(),
       supabase: isSupabaseConfigured(),
+      databaseReady,
+      databaseError,
       cloudinary: isCloudinaryConfigured(),
       stripe: isStripeConfigured(),
       resend: isResendConfigured(),

@@ -1,20 +1,27 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ProjectWorkbench } from "@/components/dashboard/ProjectWorkbench";
 import { getAppUrl } from "@/infrastructure/config/env";
 import { getPortalRepository } from "@/infrastructure/repositories";
+import { getAuthenticatedFreelancer } from "@/services/auth";
+import { verifyBundleOwner } from "@/services/ownership";
 
 export default async function ProjectDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const freelancer = await getAuthenticatedFreelancer();
+  if (!freelancer) {
+    redirect("/login");
+  }
+
   const { id } = await params;
   const repo = getPortalRepository();
   const bundle = await repo.getProjectBundleById(id);
 
-  if (!bundle) {
+  if (!bundle || !verifyBundleOwner(bundle, freelancer)) {
     notFound();
   }
 

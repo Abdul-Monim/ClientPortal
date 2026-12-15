@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_ACTIVE_PROJECTS_PER_STUDIO } from "@/infrastructure/config/dev-accounts";
 import { SandboxPortalRepository } from "@/infrastructure/repositories/sandbox-repository";
 import { hashPasscode, verifyPasscode } from "@/infrastructure/security/passcode";
 
@@ -6,7 +7,7 @@ describe("sandbox portal repository end-to-end lifecycle", () => {
   it("supports project creation, passcode rotation, deliverable revisions, approvals, comments, and invoices", async () => {
     const repo = new SandboxPortalRepository(":memory:");
     const studio = await repo.getStudioForOwner();
-    expect(studio.slug).toBe("atelier-vance");
+    expect(studio.slug).toBe("dev-studio");
 
     const pass1 = hashPasscode("alpha2026");
     const project = await repo.createProject(studio.id, {
@@ -207,5 +208,52 @@ describe("sandbox portal repository end-to-end lifecycle", () => {
 
     await repo.deleteProject(project.id);
     expect(await repo.getProjectBundleById(project.id)).toBeNull();
+  });
+
+  it("isolates newly registered studios with empty data and enforces the 10-project quota", async () => {
+    const repo = new SandboxPortalRepository(":memory:");
+    const devStudio = await repo.getStudioForOwner("dev-owner-01");
+    const devProjects = await repo.listProjects(devStudio.id);
+    expect(devProjects).toHaveLength(1);
+    expect(devProjects[0]?.slug).toBe("client-hub-demo");
+
+    // Non-dev user starts completely empty (0 dummy projects, 0 invoices, 0 activities)
+    const freshStudio = await repo.getStudioForOwner("user-real-99");
+    expect(freshStudio.ownerUserId).toBe("user-real-99");
+    expect(await repo.listProjects(freshStudio.id)).toHaveLength(0);
+    expect(await repo.listInvoicesForStudio(freshStudio.id)).toHaveLength(0);
+    expect(await repo.listRecentStudioActivities(freshStudio.id, 10)).toHaveLength(0);
+
+    // Enforce BO-7 max 10 active projects per studio
+    const pass = hashPasscode("quota2026");
+    for (let i = 1; i <= MAX_ACTIVE_PROJECTS_PER_STUDIO; i += 1) {
+      await repo.createProject(freshStudio.id, {
+        title: `Client Project ${i}`,
+        slug: `client-project-${i}`,
+        summary: "Quota test",
+        clientName: "Client User",
+        clientCompany: `Client Co ${i}`,
+        clientEmail: `c${i}@example.com`,
+        passcodeHash: pass.hash,
+        passcodeSalt: pass.salt,
+        passcodeHint: null,
+        targetLaunchDate: null,
+      });
+    }
+
+    await expect(
+      repo.createProject(freshStudio.id, {
+        title: "Overflow Project 11",
+        slug: "client-project-11",
+        summary: "Should reject",
+        clientName: "Client User",
+        clientCompany: "Client Co 11",
+        clientEmail: "c11@example.com",
+        passcodeHash: pass.hash,
+        passcodeSalt: pass.salt,
+        passcodeHint: null,
+        targetLaunchDate: null,
+      })
+    ).rejects.toThrow(/10 active portals/i);
   });
 });

@@ -136,11 +136,10 @@ export function FreshStartOnboarding({
         </div>
 
         <Link
-          href="/p/atelier-vance/meridian-rebrand"
-          target="_blank"
+          href="/dashboard/projects"
           className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 shrink-0"
         >
-          <span>Preview Meridian Demo Hub</span>
+          <span>Create Your First Workspace</span>
           <ArrowRight className="h-3 w-3" />
         </Link>
       </div>

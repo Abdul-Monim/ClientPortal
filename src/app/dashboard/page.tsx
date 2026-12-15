@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   ArrowRight,
   ExternalLink,
@@ -17,8 +18,11 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardOverviewPage() {
   const freelancer = await getAuthenticatedFreelancer();
+  if (!freelancer) {
+    redirect("/login");
+  }
   const repo = getPortalRepository();
-  const studio = await repo.getStudioForOwner(freelancer?.id);
+  const studio = await repo.getStudioForOwner(freelancer.id);
   const [projects, invoices, activities] = await Promise.all([
     repo.listProjects(studio.id),
     repo.listInvoicesForStudio(studio.id),

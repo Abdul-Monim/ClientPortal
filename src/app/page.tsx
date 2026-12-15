@@ -11,18 +11,16 @@ import {
 import { LandingNavbar } from "@/components/landing/LandingNavbar";
 import { LandingInteractiveShowcase } from "@/components/landing/LandingInteractiveShowcase";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { getPortalRepository } from "@/infrastructure/repositories";
+import { DEV_CLIENT_PORTAL } from "@/infrastructure/config/dev-accounts";
+import { isDevTestModeEnabled } from "@/infrastructure/config/env";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const repo = getPortalRepository();
-  const studio = await repo.getStudioForOwner();
-  const projects = await repo.listProjects(studio.id);
-  const featuredProject = projects[0];
-  const samplePortalHref = featuredProject
-    ? `/p/${studio.slug}/${featuredProject.slug}`
-    : "/dashboard";
+  const devMode = isDevTestModeEnabled();
+  const samplePortalHref = devMode
+    ? `/p/${DEV_CLIENT_PORTAL.studioSlug}/${DEV_CLIENT_PORTAL.projectSlug}`
+    : "/login";
 
   return (
     <div className="min-h-screen bg-[#F3F4F6] p-3 sm:p-6 lg:p-8 font-ui text-neutral-900 selection:bg-neutral-900 selection:text-white dark:bg-[#07090E] dark:text-neutral-100">
@@ -73,17 +71,19 @@ export default async function HomePage() {
                 className="rounded-full border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-6 py-3.5 text-sm font-semibold text-neutral-800 dark:text-neutral-200 shadow-xs hover:bg-neutral-50 dark:hover:bg-neutral-800 transition flex items-center gap-2"
               >
                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                <span>Test Live Client View</span>
+                <span>{devMode ? "Dev Client Portal" : "Sign In to Studio"}</span>
               </Link>
 
-              <Link
-                href="/login"
-                className="rounded-full bg-amber-500/15 border border-amber-500/30 px-5 py-3.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 transition flex items-center gap-1.5"
-                title="1-Click fast-track for developer debugging and demo inspection"
-              >
-                <Zap className="h-3.5 w-3.5 fill-current" />
-                <span>Dev / Demo Mode</span>
-              </Link>
+              {devMode && (
+                <Link
+                  href="/login"
+                  className="rounded-full bg-amber-500/15 border border-amber-500/30 px-5 py-3.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 transition flex items-center gap-1.5"
+                  title="Sign in with the dedicated single Dev Studio testing account"
+                >
+                  <Zap className="h-3.5 w-3.5 fill-current" />
+                  <span>Dev Testing Studio</span>
+                </Link>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-5 text-xs text-neutral-500 dark:text-neutral-400 font-medium pt-1">
@@ -117,7 +117,7 @@ export default async function HomePage() {
                 <div className="space-y-2">
                   <div className="inline-flex items-center gap-2 rounded-full bg-white/20 backdrop-blur-md px-3.5 py-1 text-xs font-semibold text-white">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Private Client Hub &bull; Meridian Labs</span>
+                    <span>White-Label Private Client Hub</span>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-bold text-white">
                     Figma designs, milestone tracking & Stripe payments in one clean URL.
@@ -293,7 +293,7 @@ export default async function HomePage() {
                 <ul className="mt-6 space-y-3 text-sm text-neutral-700 dark:text-neutral-300">
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-500" />
-                    <span>Up to 3 active client portals</span>
+                    <span>Up to 10 active client portals</span>
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="h-4 w-4 text-emerald-500" />

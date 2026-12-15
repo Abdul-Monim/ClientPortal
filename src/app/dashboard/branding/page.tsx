@@ -1,11 +1,15 @@
+import { redirect } from "next/navigation";
 import { BrandingStudio } from "@/components/dashboard/BrandingStudio";
 import { getPortalRepository } from "@/infrastructure/repositories";
 import { getAuthenticatedFreelancer } from "@/services/auth";
 
 export default async function BrandingPage() {
   const freelancer = await getAuthenticatedFreelancer();
+  if (!freelancer) {
+    redirect("/login");
+  }
   const repo = getPortalRepository();
-  const studio = await repo.getStudioForOwner(freelancer?.id);
+  const studio = await repo.getStudioForOwner(freelancer.id);
 
   return (
     <div className="space-y-8">

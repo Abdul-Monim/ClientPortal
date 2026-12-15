@@ -1,8 +1,14 @@
 import { cookies } from "next/headers";
-import { isSupabaseAuthConfigured } from "@/infrastructure/config/env";
+import {
+  isDevTestModeEnabled,
+  isSupabaseAuthConfigured,
+} from "@/infrastructure/config/env";
+import { DEV_FREELANCER_ACCOUNT } from "@/infrastructure/config/dev-accounts";
 import { createSupabaseServerSessionClient } from "@/infrastructure/repositories/supabase-client";
 import {
+  FREELANCER_SESSION_COOKIE_NAME,
   getPortalCookieName,
+  verifyFreelancerSessionToken,
   verifyPortalSessionToken,
   type PortalSessionPayload,
 } from "@/infrastructure/security/session-cookie";
@@ -22,7 +28,7 @@ async function safeGetCookies() {
 }
 
 export async function getAuthenticatedFreelancer(): Promise<AuthenticatedFreelancer | null> {
-  if (isSupabaseAuthConfigured()) {
+  if (isSupabaseAuthConfigured() && process.env.NODE_ENV !== "test") {
     try {
       const supabase = await createSupabaseServerSessionClient();
       const {
@@ -37,39 +43,36 @@ export async function getAuthenticatedFreelancer(): Promise<AuthenticatedFreelan
         };
       }
     } catch {
-      // Supabase network or session fallback
+      // Fall through to signed session token check
     }
   }
 
-  // Check lightweight sandbox or fallback cookie
   const cookieStore = await safeGetCookies();
-  const sessionCookie = cookieStore?.get("cp_freelancer_session")?.value;
-
-  if (sessionCookie || process.env.NODE_ENV === "test") {
-    return {
-      id: sessionCookie?.startsWith("cloud:") ? sessionCookie.replace("cloud:", "") : "sandbox-owner-01",
-      email: "hello@ateliervance.studio",
-      mode: sessionCookie?.startsWith("cloud:") ? "cloud" : "sandbox",
-    };
+  const rawToken = cookieStore?.get(FREELANCER_SESSION_COOKIE_NAME)?.value;
+  const payload = verifyFreelancerSessionToken(rawToken);
+  if (!payload) {
+    return null;
   }
 
-  // If running in dedicated offline sandbox mode
-  if (process.env.PORTAL_STORAGE_MODE === "sandbox") {
-    return {
-      id: "sandbox-owner-01",
-      email: "hello@ateliervance.studio",
-      mode: "sandbox",
-    };
+  if (
+    payload.userId === DEV_FREELANCER_ACCOUNT.id &&
+    !isDevTestModeEnabled()
+  ) {
+    return null;
   }
 
-  return null;
+  return {
+    id: payload.userId,
+    email: payload.email,
+    mode: payload.mode,
+  };
 }
 
 export async function getVerifiedClientPortalSession(
   projectId: string,
-  expectedPasscodeVersion: number
+  passcodeVersion: number
 ): Promise<PortalSessionPayload | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(getPortalCookieName(projectId))?.value;
-  return verifyPortalSessionToken(token, projectId, expectedPasscodeVersion);
+  const cookieStore = await safeGetCookies();
+  const token = cookieStore?.get(getPortalCookieName(projectId))?.value;
+  return verifyPortalSessionToken(token, projectId, passcodeVersion);
 }

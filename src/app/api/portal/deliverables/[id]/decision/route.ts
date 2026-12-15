@@ -7,6 +7,7 @@ import {
   getAuthenticatedFreelancer,
   getVerifiedClientPortalSession,
 } from "@/services/auth";
+import { verifyBundleOwner } from "@/services/ownership";
 
 export async function POST(
   request: NextRequest,
@@ -38,10 +39,11 @@ export async function POST(
       getVerifiedClientPortalSession(bundle.project.id, bundle.project.passcodeVersion),
       getAuthenticatedFreelancer(),
     ]);
-    if (!clientSession && !freelancer) {
+    const isOwner = verifyBundleOwner(bundle, freelancer);
+    if (!clientSession && !isOwner) {
       return NextResponse.json(
         { error: "Please unlock this client portal before submitting an approval." },
-        { status: 401 }
+        { status: freelancer ? 403 : 401 }
       );
     }
 

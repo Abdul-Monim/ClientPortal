@@ -32,10 +32,20 @@ export async function middleware(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  // 2. Supabase Auth session refresh when cloud credentials are active
+  // 2. Auth session guard for /dashboard
+  const hasSignedSessionCookie = Boolean(
+    request.cookies.get("cp_freelancer_session")?.value
+  );
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !supabaseAnonKey) {
+    if (!hasSignedSessionCookie && pathname.startsWith("/dashboard")) {
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = "/login";
+      loginUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
     return NextResponse.next();
   }
 
@@ -66,12 +76,7 @@ export async function middleware(request: NextRequest) {
     // Network or token refresh exception
   }
 
-  const hasSandboxSession = Boolean(
-    request.cookies.get("cp_freelancer_session")?.value ||
-      process.env.PORTAL_STORAGE_MODE === "sandbox"
-  );
-
-  if (!user && !hasSandboxSession && pathname.startsWith("/dashboard")) {
+  if (!user && !hasSignedSessionCookie && pathname.startsWith("/dashboard")) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", pathname);

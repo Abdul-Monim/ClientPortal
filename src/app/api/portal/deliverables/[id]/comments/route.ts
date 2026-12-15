@@ -5,6 +5,7 @@ import {
   getAuthenticatedFreelancer,
   getVerifiedClientPortalSession,
 } from "@/services/auth";
+import { verifyBundleOwner } from "@/services/ownership";
 
 export async function POST(
   request: NextRequest,
@@ -38,15 +39,16 @@ export async function POST(
       getVerifiedClientPortalSession(bundle.project.id, bundle.project.passcodeVersion),
       getAuthenticatedFreelancer(),
     ]);
+    const isOwner = verifyBundleOwner(bundle, freelancer);
 
-    if (!clientSession && !freelancer) {
+    if (!clientSession && !isOwner) {
       return NextResponse.json(
         { error: "Please unlock this portal to post feedback." },
-        { status: 401 }
+        { status: freelancer ? 403 : 401 }
       );
     }
 
-    const authorRole = requestedRole === "freelancer" && freelancer ? "freelancer" : "client";
+    const authorRole = requestedRole === "freelancer" && isOwner ? "freelancer" : "client";
     const comment = await repo.addDeliverableComment({
       projectId: bundle.project.id,
       deliverableId,

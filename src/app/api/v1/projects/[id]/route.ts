@@ -7,21 +7,9 @@ import {
   sanitizeProject,
   sanitizeProjectBundle,
 } from "@/infrastructure/http/api-response";
-import { getPortalRepository } from "@/infrastructure/repositories";
+import { OwnershipError, requireOwnedProject } from "@/services/ownership";
 
 export const dynamic = "force-dynamic";
-
-async function loadOwnedBundle(projectId: string, freelancerId: string, mode: "cloud" | "sandbox") {
-  const repo = getPortalRepository();
-  const bundle = await repo.getProjectBundleById(projectId);
-  if (!bundle) {
-    return { repo, bundle: null, forbidden: false };
-  }
-  const isOwner =
-    bundle.studio.ownerUserId === freelancerId ||
-    (mode === "sandbox" && bundle.studio.ownerUserId === "sandbox-owner-01");
-  return { repo, bundle, forbidden: !isOwner };
-}
 
 export async function GET(
   _request: NextRequest,
@@ -32,15 +20,12 @@ export async function GET(
 
   try {
     const { id } = await context.params;
-    const { bundle, forbidden } = await loadOwnedBundle(id, freelancer.id, freelancer.mode);
-    if (!bundle) {
-      return apiError("Project not found.", 404);
-    }
-    if (forbidden) {
-      return apiError("You do not have permission to access this project.", 403);
-    }
+    const { bundle } = await requireOwnedProject(id, freelancer);
     return apiOk(sanitizeProjectBundle(bundle));
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not load project details.",
       500
@@ -57,9 +42,7 @@ export async function PATCH(
 
   try {
     const { id } = await context.params;
-    const { repo, bundle, forbidden } = await loadOwnedBundle(id, freelancer.id, freelancer.mode);
-    if (!bundle) return apiError("Project not found.", 404);
-    if (forbidden) return apiError("Forbidden.", 403);
+    const { repo } = await requireOwnedProject(id, freelancer);
 
     const body = await request.json();
     const parsed = updateProjectSchema.safeParse({ ...body, projectId: id });
@@ -83,6 +66,9 @@ export async function PATCH(
     });
     return apiOk(sanitizeProject(updated));
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not update project.",
       400
@@ -99,13 +85,14 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    const { repo, bundle, forbidden } = await loadOwnedBundle(id, freelancer.id, freelancer.mode);
-    if (!bundle) return apiError("Project not found.", 404);
-    if (forbidden) return apiError("Forbidden.", 403);
+    const { repo } = await requireOwnedProject(id, freelancer);
 
     await repo.deleteProject(id);
     return apiOk({ deleted: true, projectId: id });
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not delete project.",
       400

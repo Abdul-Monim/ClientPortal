@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { freelancerLoginSchema, freelancerSignupSchema } from "@/domain/schemas";
+import { DEV_FREELANCER_ACCOUNT } from "@/infrastructure/config/dev-accounts";
 import {
   getCurrentFreelancer,
   loginFreelancer,
@@ -10,7 +11,7 @@ import {
 describe("Freelancer Auth Module & Schemas", () => {
   it("validates compliant login inputs", () => {
     const valid = freelancerLoginSchema.safeParse({
-      email: "atelier@vance.design",
+      email: "owner@studio-aurora.com",
       password: "secure-studio-pass-123",
     });
     expect(valid.success).toBe(true);
@@ -47,31 +48,51 @@ describe("Freelancer Auth Module & Schemas", () => {
     expect(invalid.success).toBe(false);
   });
 
-  it("executes login in test/sandbox environment deterministically", async () => {
-    const res = await loginFreelancer({
-      email: "hello@ateliervance.studio",
-      password: "studio-password-123",
+  it("authenticates the single dev testing account only with valid password", async () => {
+    const wrongPass = await loginFreelancer({
+      email: DEV_FREELANCER_ACCOUNT.email,
+      password: "wrong-password",
     });
-    expect(res.ok).toBe(true);
-    expect(res.user?.email).toBe("hello@ateliervance.studio");
-    expect(res.user?.studioName).toBeDefined();
+    expect(wrongPass.ok).toBe(false);
+
+    const legacyBypass = await loginFreelancer({
+      email: "hello@ateliervance.studio",
+      password: "any-password",
+    });
+    expect(legacyBypass.ok).toBe(false);
+
+    const valid = await loginFreelancer({
+      email: DEV_FREELANCER_ACCOUNT.email,
+      password: DEV_FREELANCER_ACCOUNT.password,
+    });
+    expect(valid.ok).toBe(true);
+    expect(valid.user?.id).toBe(DEV_FREELANCER_ACCOUNT.id);
+    expect(valid.user?.studioSlug).toBe(DEV_FREELANCER_ACCOUNT.studioSlug);
   });
 
-  it("executes signup in test/sandbox environment deterministically", async () => {
+  it("registers a new user cleanly and blocks reusing the reserved dev email", async () => {
+    const reserved = await signupFreelancer({
+      email: DEV_FREELANCER_ACCOUNT.email,
+      password: "super-safe-pass",
+      studioName: "Dev Hijack",
+    });
+    expect(reserved.ok).toBe(false);
+
+    const uniqueEmail = `founder-${Date.now()}@monim-creative.com`;
     const res = await signupFreelancer({
-      email: "designer@monim-creative.com",
+      email: uniqueEmail,
       password: "super-safe-pass",
       studioName: "Monim Creative",
-      studioSlug: "monim-creative",
+      studioSlug: `monim-creative-${Date.now()}`,
     });
     expect(res.ok).toBe(true);
-    expect(res.user?.studioSlug).toBe("monim-creative");
+    expect(res.user?.id).not.toBe(DEV_FREELANCER_ACCOUNT.id);
+    expect(res.user?.studioName).toBe("Monim Creative");
   });
 
-  it("retrieves current authenticated freelancer session", async () => {
+  it("returns null for unauthenticated session requests outside HTTP cookie context", async () => {
     const session = await getCurrentFreelancer();
-    expect(session).not.toBeNull();
-    expect(session?.studioSlug).toBeDefined();
+    expect(session).toBeNull();
   });
 
   it("clears session on logout", async () => {

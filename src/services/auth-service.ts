@@ -1,6 +1,19 @@
+import { randomUUID, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
-import { isSupabaseAuthConfigured } from "@/infrastructure/config/env";
+import {
+  isDevTestModeEnabled,
+  isSupabaseAuthConfigured,
+} from "@/infrastructure/config/env";
+import { DEV_FREELANCER_ACCOUNT } from "@/infrastructure/config/dev-accounts";
+import { getPortalRepository } from "@/infrastructure/repositories";
+import { SandboxPortalRepository } from "@/infrastructure/repositories/sandbox-repository";
 import { createSupabaseServerSessionClient } from "@/infrastructure/repositories/supabase-client";
+import { hashPasscode, verifyPasscode } from "@/infrastructure/security/passcode";
+import {
+  createFreelancerSessionToken,
+  FREELANCER_SESSION_COOKIE_NAME,
+  verifyFreelancerSessionToken,
+} from "@/infrastructure/security/session-cookie";
 
 export interface FreelancerSession {
   id: string;
@@ -34,9 +47,34 @@ async function safeGetCookies() {
   }
 }
 
+function timingSafePasswordEquals(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+async function setSignedFreelancerCookie(session: FreelancerSession): Promise<void> {
+  const token = createFreelancerSessionToken({
+    userId: session.id,
+    email: session.email,
+    studioName: session.studioName,
+    studioSlug: session.studioSlug,
+    mode: session.mode,
+  });
+  const cookieStore = await safeGetCookies();
+  cookieStore?.set(FREELANCER_SESSION_COOKIE_NAME, token, {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+}
+
 /**
- * Sign in a freelancer using Supabase Auth with automatic SSR session cookie handling,
- * with deterministic fallback for local sandbox environments.
+ * Sign in a freelancer via Supabase Auth (daily users) or the single
+ * password-verified dev testing account / registered local sandbox accounts.
  */
 export async function loginFreelancer(input: {
   email: string;
@@ -45,34 +83,38 @@ export async function loginFreelancer(input: {
   const email = input.email.trim().toLowerCase();
   const password = input.password;
 
-  // 1. Fast-track for local dev debugging credentials
-  const isDevLogin =
-    email === "dev@clientportal.local" ||
-    email === "hello@ateliervance.studio" ||
-    email === "dev@local";
+  // 1. Single dedicated Dev Testing Account (strictly gated & password-verified)
+  if (email === DEV_FREELANCER_ACCOUNT.email) {
+    if (!isDevTestModeEnabled()) {
+      return {
+        ok: false,
+        error: "Dev testing account is disabled in this environment.",
+      };
+    }
 
-  if (isDevLogin) {
-    const cookieStore = await safeGetCookies();
-    cookieStore?.set("cp_freelancer_session", "sandbox-authenticated", {
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7,
-    });
+    if (!timingSafePasswordEquals(password, DEV_FREELANCER_ACCOUNT.password)) {
+      return {
+        ok: false,
+        error: "Invalid dev testing account credentials.",
+      };
+    }
+
+    const session: FreelancerSession = {
+      id: DEV_FREELANCER_ACCOUNT.id,
+      email: DEV_FREELANCER_ACCOUNT.email,
+      studioName: DEV_FREELANCER_ACCOUNT.studioName,
+      studioSlug: DEV_FREELANCER_ACCOUNT.studioSlug,
+      mode: "sandbox",
+    };
+    await setSignedFreelancerCookie(session);
     return {
       ok: true,
-      message: "Studio dev debugging session initialized with full demo dataset.",
-      user: {
-        id: "sandbox-owner-01",
-        email: email,
-        studioName: "Atelier Vance",
-        studioSlug: "atelier-vance",
-        mode: "sandbox",
-      },
+      message: "Dev testing studio session initialized.",
+      user: session,
     };
   }
 
-  // 2. Daily users authenticate via Supabase Auth
+  // 2. Daily users authenticate via Supabase Auth when configured (never falls back on wrong password)
   if (isSupabaseAuthConfigured() && process.env.NODE_ENV !== "test") {
     try {
       const supabase = await createSupabaseServerSessionClient();
@@ -81,111 +123,103 @@ export async function loginFreelancer(input: {
         password,
       });
 
-      if (!error && data.user) {
-        // Query studio if accessible or fallback to user metadata
-        let studioName = "My Studio";
-        let studioSlug = "my-studio";
+      if (error || !data.user) {
+        return {
+          ok: false,
+          error: error?.message || "Invalid email or studio password.",
+        };
+      }
 
-        try {
-          const { data: studio } = await supabase
-            .from("studios")
-            .select("id, slug, studio_name")
-            .eq("owner_user_id", data.user.id)
-            .maybeSingle();
+      let studioName =
+        (data.user.user_metadata?.studio_name as string) || "My Studio";
+      let studioSlug =
+        (data.user.user_metadata?.studio_slug as string) || toSlug(studioName);
 
-          if (studio) {
-            studioName = studio.studio_name;
-            studioSlug = studio.slug;
-          } else {
-            studioName = (data.user.user_metadata?.studio_name as string) || "My Studio";
-            studioSlug = (data.user.user_metadata?.studio_slug as string) || toSlug(studioName);
-          }
-        } catch {
-          studioName = (data.user.user_metadata?.studio_name as string) || "My Studio";
-          studioSlug = (data.user.user_metadata?.studio_slug as string) || toSlug(studioName);
+      try {
+        const { data: studio } = await supabase
+          .from("studios")
+          .select("id, slug, studio_name")
+          .eq("owner_user_id", data.user.id)
+          .maybeSingle();
+
+        if (studio) {
+          studioName = studio.studio_name;
+          studioSlug = studio.slug;
         }
-
-        const cookieStore = await safeGetCookies();
-        cookieStore?.set("cp_freelancer_session", `cloud:${data.user.id}`, {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          maxAge: 60 * 60 * 24 * 7,
-        });
-
-        return {
-          ok: true,
-          message: "Studio sign-in successful via Supabase Auth.",
-          user: {
-            id: data.user.id,
-            email: data.user.email ?? email,
-            studioName,
-            studioSlug,
-            mode: "cloud",
-          },
-        };
+      } catch {
+        // Fallback to user_metadata studio details
       }
 
-      // Check if user is testing with demo account in development/sandbox mode
-      if (
-        email === "hello@ateliervance.studio" ||
-        process.env.PORTAL_STORAGE_MODE === "sandbox"
-      ) {
-        const cookieStore = await safeGetCookies();
-        cookieStore?.set("cp_freelancer_session", "sandbox-authenticated", {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          maxAge: 60 * 60 * 24 * 7,
-        });
-        return {
-          ok: true,
-          message: "Studio session initialized in demo mode.",
-          user: {
-            id: "sandbox-owner-01",
-            email,
-            studioName: "Atelier Vance",
-            studioSlug: "atelier-vance",
-            mode: "sandbox",
-          },
-        };
-      }
+      const session: FreelancerSession = {
+        id: data.user.id,
+        email: data.user.email ?? email,
+        studioName,
+        studioSlug,
+        mode: "cloud",
+      };
+      await setSignedFreelancerCookie(session);
 
       return {
-        ok: false,
-        error: error?.message || "Invalid email or studio password.",
+        ok: true,
+        message: "Studio sign-in successful via Supabase Auth.",
+        user: session,
       };
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Authentication service error.",
+        error:
+          err instanceof Error ? err.message : "Authentication service error.",
       };
     }
   }
 
-  // Pure sandbox fallback when Supabase keys are not set
-  const cookieStore = await safeGetCookies();
-  cookieStore?.set("cp_freelancer_session", "sandbox-authenticated", {
-    path: "/",
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7,
-  });
-  return {
-    ok: true,
-    message: "Studio session initialized in sandbox mode.",
-    user: {
-      id: "sandbox-owner-01",
-      email,
-      studioName: "Atelier Vance",
-      studioSlug: "atelier-vance",
+  // 3. Local repository fallback ONLY for verified registered sandbox users (never auto-grants unknown emails)
+  const repo = getPortalRepository();
+  if (repo instanceof SandboxPortalRepository) {
+    const account = repo.findLocalAccountByEmail(email);
+    if (!account) {
+      return {
+        ok: false,
+        error: "No studio found for this email. Create a studio account to begin.",
+      };
+    }
+    const passwordMatches = verifyPasscode(
+      password,
+      account.passwordHash,
+      account.passwordSalt
+    );
+    if (!passwordMatches) {
+      return {
+        ok: false,
+        error: "Invalid email or studio password.",
+      };
+    }
+
+    const studio = await repo.getStudioForOwner(account.userId);
+    const session: FreelancerSession = {
+      id: account.userId,
+      email: account.email,
+      studioName: studio.studioName,
+      studioSlug: studio.slug,
       mode: "sandbox",
-    },
+    };
+    await setSignedFreelancerCookie(session);
+    return {
+      ok: true,
+      message: "Signed in to your clean studio workspace.",
+      user: session,
+    };
+  }
+
+  return {
+    ok: false,
+    error: "Invalid studio credentials.",
   };
 }
 
 /**
- * Register a new freelance studio using Supabase Auth + atomic public.studios row creation.
+ * Register a new freelance studio using Supabase Auth or a clean isolated sandbox studio.
+ * All newly registered studios start with ZERO projects, milestones, deliverables, or invoices.
  */
 export async function signupFreelancer(input: {
   email: string;
@@ -197,6 +231,13 @@ export async function signupFreelancer(input: {
   const password = input.password;
   const studioName = input.studioName.trim();
   const slug = input.studioSlug?.trim() || toSlug(studioName);
+
+  if (email === DEV_FREELANCER_ACCOUNT.email) {
+    return {
+      ok: false,
+      error: "This email is reserved for the dev testing account. Sign in instead or use your own email.",
+    };
+  }
 
   if (isSupabaseAuthConfigured() && process.env.NODE_ENV !== "test") {
     try {
@@ -219,7 +260,6 @@ export async function signupFreelancer(input: {
         };
       }
 
-      // If user is immediately active (e.g. email confirmations disabled or confirmed), provision studio
       if (data.session) {
         try {
           await supabase.from("studios").insert({
@@ -231,39 +271,31 @@ export async function signupFreelancer(input: {
             welcome_message: `Welcome to the ${studioName} client portal. Track milestones, inspect deliverables, and download invoices here.`,
           });
         } catch {
-          // Studio row insertion handled
+          // Studio row insertion may auto-provision lazily
         }
 
-        const cookieStore = await safeGetCookies();
-        cookieStore?.set("cp_freelancer_session", `cloud:${data.user.id}`, {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          maxAge: 60 * 60 * 24 * 7,
-        });
+        const session: FreelancerSession = {
+          id: data.user.id,
+          email,
+          studioName,
+          studioSlug: slug,
+          mode: "cloud",
+        };
+        await setSignedFreelancerCookie(session);
 
         return {
           ok: true,
           requiresEmailConfirmation: false,
-          message: "Studio registered and authenticated successfully.",
-          user: {
-            id: data.user.id,
-            email,
-            studioName,
-            studioSlug: slug,
-            mode: "cloud",
-          },
+          message: "Studio registered with a clean empty workspace.",
+          user: session,
         };
       }
 
-      const requiresEmailConfirmation = !data.session;
-
       return {
         ok: true,
-        requiresEmailConfirmation,
-        message: requiresEmailConfirmation
-          ? "Registration successful! Supabase dispatched a confirmation email to your inbox. Please check your email to activate your account."
-          : "Studio registered and authenticated successfully.",
+        requiresEmailConfirmation: true,
+        message:
+          "Registration successful! Please check your email inbox to confirm your studio address.",
         user: {
           id: data.user.id,
           email,
@@ -275,29 +307,54 @@ export async function signupFreelancer(input: {
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Registration service exception.",
+        error:
+          err instanceof Error ? err.message : "Registration service exception.",
       };
     }
   }
 
-  // Pure sandbox fallback
-  const cookieStore = await safeGetCookies();
-  cookieStore?.set("cp_freelancer_session", "sandbox-authenticated", {
-    path: "/",
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7,
-  });
+  const repo = getPortalRepository();
+  if (repo instanceof SandboxPortalRepository) {
+    try {
+      const userId = `usr-${randomUUID().slice(0, 12)}`;
+      const { hash, salt } = hashPasscode(password);
+      const { studio } = await repo.registerLocalAccount({
+        userId,
+        email,
+        passwordHash: hash,
+        passwordSalt: salt,
+        studioName,
+        studioSlug: slug,
+      });
+
+      const session: FreelancerSession = {
+        id: userId,
+        email,
+        studioName: studio.studioName,
+        studioSlug: studio.slug,
+        mode: "sandbox",
+      };
+      await setSignedFreelancerCookie(session);
+
+      return {
+        ok: true,
+        message: "Studio registered with a clean empty workspace.",
+        user: session,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not register studio account.",
+      };
+    }
+  }
+
   return {
-    ok: true,
-    message: "Studio registered in sandbox mode.",
-    user: {
-      id: "sandbox-owner-01",
-      email,
-      studioName,
-      studioSlug: slug,
-      mode: "sandbox",
-    },
+    ok: false,
+    error: "Registration backend unavailable.",
   };
 }
 
@@ -307,7 +364,7 @@ export async function signupFreelancer(input: {
 export async function logoutFreelancer(): Promise<{ ok: boolean }> {
   try {
     const cookieStore = await safeGetCookies();
-    cookieStore?.delete("cp_freelancer_session");
+    cookieStore?.delete(FREELANCER_SESSION_COOKIE_NAME);
 
     if (isSupabaseAuthConfigured() && process.env.NODE_ENV !== "test") {
       const supabase = await createSupabaseServerSessionClient();
@@ -332,8 +389,10 @@ export async function getCurrentFreelancer(): Promise<FreelancerSession | null> 
       } = await supabase.auth.getUser();
 
       if (user) {
-        let studioName = "My Studio";
-        let studioSlug = "my-studio";
+        let studioName =
+          (user.user_metadata?.studio_name as string) || "My Studio";
+        let studioSlug =
+          (user.user_metadata?.studio_slug as string) || toSlug(studioName);
 
         try {
           const { data: studio } = await supabase
@@ -345,13 +404,9 @@ export async function getCurrentFreelancer(): Promise<FreelancerSession | null> 
           if (studio) {
             studioName = studio.studio_name;
             studioSlug = studio.slug;
-          } else {
-            studioName = (user.user_metadata?.studio_name as string) || "My Studio";
-            studioSlug = (user.user_metadata?.studio_slug as string) || toSlug(studioName);
           }
         } catch {
-          studioName = (user.user_metadata?.studio_name as string) || "My Studio";
-          studioSlug = (user.user_metadata?.studio_slug as string) || toSlug(studioName);
+          // Use metadata fallback
         }
 
         return {
@@ -363,31 +418,30 @@ export async function getCurrentFreelancer(): Promise<FreelancerSession | null> 
         };
       }
     } catch {
-      // Fallback
+      // Fall through to signed cookie token check
     }
   }
 
   const cookieStore = await safeGetCookies();
-  const sessionVal = cookieStore?.get("cp_freelancer_session")?.value;
-  if (sessionVal) {
-    return {
-      id: sessionVal.startsWith("cloud:") ? sessionVal.replace("cloud:", "") : "sandbox-owner-01",
-      email: "hello@ateliervance.studio",
-      studioName: "Atelier Vance",
-      studioSlug: "atelier-vance",
-      mode: "sandbox",
-    };
+  const payload = verifyFreelancerSessionToken(
+    cookieStore?.get(FREELANCER_SESSION_COOKIE_NAME)?.value
+  );
+  if (!payload) {
+    return null;
   }
 
-  if (process.env.PORTAL_STORAGE_MODE === "sandbox" || process.env.NODE_ENV === "test") {
-    return {
-      id: "sandbox-owner-01",
-      email: "hello@ateliervance.studio",
-      studioName: "Atelier Vance",
-      studioSlug: "atelier-vance",
-      mode: "sandbox",
-    };
+  if (
+    payload.userId === DEV_FREELANCER_ACCOUNT.id &&
+    !isDevTestModeEnabled()
+  ) {
+    return null;
   }
 
-  return null;
+  return {
+    id: payload.userId,
+    email: payload.email,
+    studioName: payload.studioName,
+    studioSlug: payload.studioSlug,
+    mode: payload.mode,
+  };
 }

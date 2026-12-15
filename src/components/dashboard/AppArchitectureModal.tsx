@@ -16,7 +16,7 @@ interface AppArchitectureModalProps {
 }
 
 export function AppArchitectureModal({
-  samplePortalPath = "/p/atelier-vance/meridian-rebrand",
+  samplePortalPath = "/dashboard/projects",
 }: AppArchitectureModalProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -163,11 +163,10 @@ export function AppArchitectureModal({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <Link
                 href={samplePortalPath}
-                target="_blank"
                 className="rounded-full bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 text-xs font-semibold transition flex items-center gap-2 shadow-xs"
               >
                 <ShieldCheck className="h-4 w-4" />
-                <span>Test Meridian Client Hub (Passcode: meridian2026)</span>
+                <span>Manage Client Portals</span>
                 <ExternalLink className="h-3 w-3" />
               </Link>
 

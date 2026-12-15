@@ -35,8 +35,8 @@ jobs:
       - name: Run TypeScript Check
         run: pnpm typecheck
 
-      - name: Run Unit & Invariant Tests
-        run: pnpm test
+      - name: Run Unit, Security & Coverage Gate
+        run: pnpm test:coverage
 
       - name: Verify Production Build
         run: pnpm build

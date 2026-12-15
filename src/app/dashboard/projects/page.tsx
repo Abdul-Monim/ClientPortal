@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import {
   ArrowUpRight,
   Clock,
@@ -13,8 +14,11 @@ export const dynamic = "force-dynamic";
 
 export default async function ProjectsPage() {
   const freelancer = await getAuthenticatedFreelancer();
+  if (!freelancer) {
+    redirect("/login");
+  }
   const repo = getPortalRepository();
-  const studio = await repo.getStudioForOwner(freelancer?.id);
+  const studio = await repo.getStudioForOwner(freelancer.id);
   const projects = await repo.listProjects(studio.id);
   const bundles = (
     await Promise.all(projects.map((p) => repo.getProjectBundleById(p.id)))

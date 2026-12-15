@@ -6,15 +6,15 @@ import {
   requireApiFreelancer,
   sanitizeProject,
 } from "@/infrastructure/http/api-response";
-import { getPortalRepository } from "@/infrastructure/repositories";
 import { hashPasscode } from "@/infrastructure/security/passcode";
+import { OwnershipError, requireOwnedProject } from "@/services/ownership";
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const { id: projectId } = await context.params;
@@ -28,7 +28,7 @@ export async function POST(
       );
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedProject(projectId, freelancer);
     const { hash, salt } = hashPasscode(parsed.data.newPasscode);
     const updated = await repo.rotateProjectPasscode(
       projectId,
@@ -38,6 +38,9 @@ export async function POST(
     );
     return apiOk(sanitizeProject(updated));
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not rotate portal passcode.",
       400

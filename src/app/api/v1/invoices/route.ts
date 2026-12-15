@@ -15,6 +15,11 @@ import {
 } from "@/infrastructure/http/api-response";
 import { sendTransactionalEmail } from "@/infrastructure/notifications/email";
 import { getPortalRepository } from "@/infrastructure/repositories";
+import {
+  OwnershipError,
+  requireOwnedInvoice,
+  requireOwnedProject,
+} from "@/services/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +50,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const body = await request.json();
@@ -59,11 +64,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const repo = getPortalRepository();
-    const bundle = await repo.getProjectBundleById(parsed.data.projectId);
-    if (!bundle) {
-      return apiError("Project not found.", 404);
-    }
+    const { repo, bundle } = await requireOwnedProject(
+      parsed.data.projectId,
+      freelancer
+    );
 
     const lineItems = parsed.data.lineItems.map((item, idx) => {
       const unitAmountCents = dollarsToCents(item.unitAmountDollars);
@@ -108,6 +112,9 @@ export async function POST(request: NextRequest) {
 
     return apiOk({ invoice, emailDispatch }, 201);
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not create invoice.",
       400
@@ -116,8 +123,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const body = await request.json();
@@ -130,7 +137,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedInvoice(parsed.data.invoiceId, freelancer);
     const updated = await repo.updateInvoiceStatus(
       parsed.data.invoiceId,
       parsed.data.status,
@@ -140,6 +147,9 @@ export async function PATCH(request: NextRequest) {
     );
     return apiOk(updated);
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     if (error instanceof InvalidStateTransitionError) {
       return apiError(error.message, 409);
     }
@@ -151,8 +161,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { unauthorizedResponse } = await requireApiFreelancer();
-  if (unauthorizedResponse) return unauthorizedResponse;
+  const { freelancer, unauthorizedResponse } = await requireApiFreelancer();
+  if (unauthorizedResponse || !freelancer) return unauthorizedResponse!;
 
   try {
     const invoiceId =
@@ -163,10 +173,13 @@ export async function DELETE(request: NextRequest) {
       return apiError("invoiceId is required.", 400);
     }
 
-    const repo = getPortalRepository();
+    const { repo } = await requireOwnedInvoice(invoiceId, freelancer);
     await repo.deleteInvoice(invoiceId);
     return apiOk({ deleted: true, invoiceId });
   } catch (error) {
+    if (error instanceof OwnershipError) {
+      return apiError(error.message, error.status);
+    }
     return apiError(
       error instanceof Error ? error.message : "Could not delete invoice.",
       400

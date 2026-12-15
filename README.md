@@ -12,7 +12,9 @@ ClientPortal replaces unstructured client email threads with a calm, password-pr
 - **Weighted Milestone Roadmap**: Assign percentage weights to project phases so clients always see accurate real-time completion progress.
 - **Versioned Deliverables & Formal Approvals**: Combine direct Cloudinary file uploads with external design and staging links (Figma, Vercel, Loom, PDFs, images). Track `v1 -> v2 -> v3` revisions, host contextual feedback threads, and capture immutable client sign-off records (`Approved` / `Changes Requested`).
 - **Hybrid Stripe Invoicing & Branded PDF Engine**: All financial calculations use exact integer cents (`subtotal_cents`, `tax_bps`, `total_cents`). Integrates with Stripe Invoicing + verified webhooks (`invoice.paid`) while generating native white-labeled PDF invoices downloadable directly inside the client portal.
-- **Dual-Adapter Runtime**: Boots immediately in **Interactive Studio Sandbox Mode** with realistic demo data when cloud credentials are omitted, and seamlessly switches to live **Supabase PostgreSQL + RLS**, **Cloudinary**, and **Stripe** once `.env.local` is configured.
+- **Clean Multi-Tenant & Single Dev Testing Mode**: Every newly signed-up freelancer account begins cleanly with an empty workspace (`0` fake projects or invoices). For evaluation and local verification, strictly one Dev Studio account (`dev@clientportal.local` / `DevPortal2026!`) and one Dev Client Portal (`/p/dev-studio/client-hub-demo`, passcode `client-dev-2026`) are provisioned when dev testing mode is enabled.
+- **Strict Tenant Isolation & Signed Sessions**: HMAC-SHA256 signed cookies (`HttpOnly`), `scrypt` passcodes, per-route object-level ownership guards (`src/services/ownership.ts`), and `BO-7` free-tier cap of `10` active portals per studio.
+- **Full SDLC Traceability**: See [docs/SDLC_ARCHITECTURE_TRACEABILITY.md](docs/SDLC_ARCHITECTURE_TRACEABILITY.md) linking requirements (`BO-1`..`BO-7`) through deployment and health maintenance.
 
 ---
 
@@ -22,21 +24,22 @@ ClientPortal replaces unstructured client email threads with a calm, password-pr
 src/
   domain/               Pure business logic (integer-cents money, weighted milestones, FSMs, Zod schemas, WCAG contrast)
   infrastructure/
-    config/             Runtime mode and environment detection
+    config/             Runtime mode, dev test account constants, and environment detection
     security/           scrypt passcodes, HMAC session cookies, sliding-window rate limiter
-    repositories/       PortalRepository contract + Supabase PostgreSQL adapter + Interactive Sandbox adapter
+    repositories/       PortalRepository contract + Supabase PostgreSQL adapter + Multi-tenant Sandbox adapter
     media/              Cloudinary signed direct-upload signature generator
     billing/            Stripe Invoicing + webhook verification + pdf-lib white-label PDF generator
-  services/             Freelancer Server Actions and session auth helpers
-  components/           Editorial Atelier UI primitives, Studio Workbench, and Client Portal Hub
-  app/                  Next.js 15 App Router pages and API Route Handlers
+  services/             Freelancer Server Actions, signed auth service, and ownership authorization guards
+  components/           Minimalist Atelier UI primitives, Studio Workbench, and Client Portal Hub
+  app/                  Next.js 15 App Router pages and REST/Portal API Route Handlers
+docs/                   Unified SDLC Requirements-to-Code traceability & operations runbook
 supabase/migrations/    PostgreSQL DDL, constraints, indexes, and Row-Level Security policies
-tests/                  Vitest unit, invariant, security, and PDF verification suites
+tests/                  Vitest unit, invariant, API tenant-isolation security, and PDF verification suites
 ```
 
 ---
 
-## Quick Start (Local Sandbox Mode)
+## Quick Start (Local Development & Testing Mode)
 
 ```bash
 pnpm install
@@ -44,8 +47,9 @@ pnpm dev
 ```
 
 Open `http://localhost:3000`:
-- **Studio Workbench**: `http://localhost:3000/dashboard`
-- **Live Branded Client Portal**: `http://localhost:3000/p/atelier-vance/meridian-rebrand` (Demo password: `meridian2026`)
+- **Sign Up Clean Studio**: `http://localhost:3000/signup` (starts completely empty with `0` dummy projects)
+- **Single Dev Studio Login**: `http://localhost:3000/login` (`dev@clientportal.local` / `DevPortal2026!`)
+- **Single Dev Client Portal**: `http://localhost:3000/p/dev-studio/client-hub-demo` (Passcode: `client-dev-2026`)
 
 ---
 

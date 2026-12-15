@@ -38,6 +38,19 @@ export function getRuntimeMode(): RuntimeMode {
   return isSupabaseConfigured() ? "cloud" : "sandbox";
 }
 
+export function isDevTestModeEnabled(): boolean {
+  if (process.env.ENABLE_DEV_TEST_ACCOUNT === "true") {
+    return true;
+  }
+  if (process.env.ENABLE_DEV_TEST_ACCOUNT === "false") {
+    return false;
+  }
+  return (
+    process.env.NODE_ENV !== "production" ||
+    process.env.PORTAL_STORAGE_MODE === "sandbox"
+  );
+}
+
 export function getAppDomain(): string {
   return (process.env.NEXT_PUBLIC_APP_DOMAIN?.trim() || "localhost:3000").toLowerCase();
 }
@@ -53,6 +66,14 @@ export function getPortalSessionSecret(): string {
   const configured = process.env.PORTAL_SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) {
     return configured;
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "PORTAL_SESSION_SECRET (16+ characters) is required in production."
+    );
   }
   return "clientportal-local-dev-session-secret-change-in-production";
 }

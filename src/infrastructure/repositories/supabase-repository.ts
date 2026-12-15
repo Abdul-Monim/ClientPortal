@@ -4,6 +4,7 @@ import {
   assertInvoiceTransition,
 } from "@/domain/state-machines";
 import { normalizeAccentHex } from "@/domain/theme";
+import { MAX_ACTIVE_PROJECTS_PER_STUDIO } from "@/infrastructure/config/dev-accounts";
 import type {
   ActivityEvent,
   ApprovalRecord,
@@ -418,6 +419,18 @@ export class SupabasePortalRepository implements PortalRepository {
   }
 
   async createProject(studioId: string, input: CreateProjectInput): Promise<Project> {
+    const { count, error: countError } = await this.db()
+      .from("projects")
+      .select("id", { count: "exact", head: true })
+      .eq("studio_id", studioId)
+      .neq("status", "archived");
+    if (countError) throw new Error(countError.message);
+    if ((count ?? 0) >= MAX_ACTIVE_PROJECTS_PER_STUDIO) {
+      throw new Error(
+        `Zero-cost plan limit reached: maximum ${MAX_ACTIVE_PROJECTS_PER_STUDIO} active portals per studio.`
+      );
+    }
+
     const { data, error } = await this.db()
       .from("projects")
       .insert({
